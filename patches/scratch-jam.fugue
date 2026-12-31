@@ -1,0 +1,93 @@
+// scratch-jam.fugue — a sketch at 140 bpm: noise snare and hat, a kick, a sub
+// bass ducked a little by the kick, a phased e-piano, a chord-tone lead and a reverb send.
+// The patterns stack transforms (`every`, `fast`, `slow`, `off`, `palindrome`,
+// `degrade_by`) so the drums and the lead keep changing from bar to bar.
+
+tempo = 140bpm
+
+// ── drums ─────────────────────────────────────────────────────────────
+process hat(gate, trig) {
+    cut = param.log(500Hz, 4.5kHz) 4500Hz |> smooth(20ms)
+    out = (noise(13) |> bpf(cut, 0.5)) * adsr(1ms, 100ms, 0.0, 4ms, gate, trig) * 0.0533
+}
+process kick = drums.kick {
+    freq  = 50Hz
+    bend  = 0
+    punch = 0.1
+    body  = 0.4
+    decay = 30ms
+    snap  = 0.94
+    tick  = 1
+    color = 1.6kHz
+    air   = 0
+    drive = 2
+    level = 0.0627
+}
+process snare(gate, trig) {
+    out = (noise(7) |> bpf(1.8kHz, 1.2)) * adsr(1ms, 120ms, 0.0, 8ms, gate, trig) * 0.293
+}
+
+// ── bass — sidechained sub, locked to the chord roots ─────────────────
+process bass(note, gate, trig, duck: audio) {
+    cut  = param.log(60Hz, 900Hz) 240Hz |> smooth(12ms)
+    body = (saw_naive(note) + saw_naive(note * 0.5) * 0.6) |> ladder(cut, 0.42) |> tanh(1.7)
+    out  = body
+        * adsr(6ms, 180ms, 0.7, 220ms, gate, trig)
+        * (1.0 - 0.075 * env_follow(duck, 200ms))
+        * 0.267
+}
+
+// ── epiano — 6-voice phaser stab ──────────────────────────────────────
+process epiano(note, gate, trig) voices 6 {
+    cut  = param.log(300Hz, 4kHz) 460Hz |> smooth(40ms)
+    tone = saw_naive(note) |> lpf(cut, 0.5)
+    wide = tone |> phaser(0.48Hz, 0.7, 4)
+    out  = wide * adsr(18ms, 600ms, 0.55, 900ms, gate, trig) * 0.2
+}
+
+// ── lead — chord-tone line, two octaves up, half its notes dropped ────
+process lead(note, gate, trig) {
+    cut = param.log(800Hz, 7kHz) 2.0kHz |> smooth(8ms)
+    out = (saw(note) + tri(note * 0.25) + square(note * 1.5)
+           |> ladder(cut, 0.55)
+           |> phaser(0.48Hz, 1.0, 4))
+        * adsr(40ms, 150ms, 0.3, 300ms, gate, trig)
+        * 0.24
+}
+
+// ── space — reverb send ───────────────────────────────────────────────
+process space(in: audio) {
+    out = ((in * 0.5) |> fdn8(4.0, 3.2kHz, 0.92)) * 0.5
+}
+
+motion = sine(0.01Hz)
+
+// ── drums ──
+"1 ~ 1 ~" |> every(4, fast(2)) |> fast(8) |> every(2, slow(2)) |> degrade_by(0.091) -> hat   -> out
+"<1 [1 ~]> ~" |> fast(2) |> off(0, rev) |> palindrome |> every(2, fast(2))          -> kick  -> out
+"~ 1 ~ 1"                                                                           -> snare -> out
+
+// ── harmony — chord sources, fanned into three voices ──
+"Bbm9 ~ Fm7 ~ ~ Gm7 ~ Cm7" |> voicing |> slow(4) |> every(4, fast(8))           -> epiano
+"<Bbm9 Fm7 Gm7 Cm7>" |> n("0 ~ ~ 0 ~ 0 ~ 0") |> octave(-1) |> every(2, fast(2)) -> bass
+"<Bbm9 Fm7 Gm7 Cm7>"
+    |> n("0 4 8 <2 5>")
+    |> octave(2)
+    |> every(2, fast(4))
+    |> degrade_by(0.5)
+-> lead
+
+// ── modulation — slow LFOs on the lead and hat filters ──
+800Hz + max(motion, 0) * 500Hz            -> lead.cut
+max(1800Hz + sine(0.1Hz) * 2000Hz, 500Hz) -> hat.cut
+
+// ── sidechain — the kick ducks the bass ──
+kick -> bass.duck
+
+// ── sends / placement / out ──
+epiano               -> space
+lead                 -> space
+epiano |> pan(-0.12) -> out
+lead   |> pan(0.28)  -> out
+bass                 -> out
+space                -> out

@@ -1,0 +1,117 @@
+// stillwater.fugue — the reverb is the instrument.
+//
+// A slow A-minor meditation built to showcase the bank-form reverb: eight
+// lanes of diffusion and feedback written in the language itself (topology
+// after Geraint Luff / Signalsmith, "Let's Write A Reverb", ADC 2021 —
+// independent implementation). The keys and the string play *into* the tank: felt-piano
+// voicings swell and vanish into the tail, a plucked string pings the
+// room to hear its shape, a sine bed keeps the floor, a soft heartbeat
+// marks the bars. The music is in what the room does with it.
+//
+//   verb  — 4-stage Hadamard diffuser into an 8-line FDN tank (banks)
+//   keys  — felt-piano chords, one voicing per bar, released into the tail
+//   pluck — Karplus-Strong string picking chord tones an octave up,
+//           damped for three bars and left to ring in the fourth
+//   bed   — sine + octave drone, dry, the still surface
+//   heart — a soft kick on the downbeat of every bar
+//
+// Drag `g` toward 0.95 and the tail gets much longer; pull `damp` down
+// and the water gets darker.
+
+tempo = 76bpm
+
+// ── the room — Walsh-Hadamard mix + even/odd stereo downmix ──────────────
+H8 = hadamard(8)
+W  = [[1, 0, 1, 0, 1, 0, 1, 0],
+      [0, 1, 0, 1, 0, 1, 0, 1]]
+
+process verb(in: audio) {
+    g    = param.lin(0.0, 0.95)    0.88   |> smooth(20ms)  // tail feedback gain
+    damp = param.log(500Hz, 12kHz) 3.5kHz |> smooth(15ms)  // per-line HF damping
+    wet  = param.lin(0.0, 0.5)     0.30   |> smooth(50ms)
+
+    // four diffuser stages: fan → per-lane delays → polarity → H₈
+    s1 = in |> fan(8) |> delay([7ms, 3ms, 12ms, 5ms, 14ms, 2ms, 10ms, 6ms]) |> mix(H8)
+    s2 = (s1 |> delay([23ms, 13ms, 29ms, 17ms, 11ms, 26ms, 15ms, 21ms]))
+            * [1, -1, 1, 1, -1, 1, -1, 1]
+        |> mix(H8)
+    s3 = (s2 |> delay([42ms, 55ms, 29ms, 49ms, 33ms, 59ms, 38ms, 51ms]))
+            * [-1, 1, 1, -1, 1, -1, 1, 1]
+        |> mix(H8)
+    s4 = (s3 |> delay([78ms, 61ms, 104ms, 88ms, 69ms, 96ms, 58ms, 110ms]))
+            * [1, 1, -1, 1, -1, 1, 1, -1]
+        |> mix(H8)
+
+    // the tank: one width-8 feedback bank
+    feedback {
+        y = delay(s4 + lpf(y |> mix(H8), damp, 0.5) * g,
+                  [120ms, 128ms, 139ms, 149ms, 158ms, 172ms, 184ms, 198ms])
+    }
+
+    out = (y |> mix(W)) * wet + (s1 |> mix(W)) * 0.05
+}
+
+// ── keys — felt piano: soft swept saws, slow release into the room ───────
+process keys(note, gate, trig) voices 8 {
+    cut   = param.log(300Hz, 3kHz) 900Hz |> smooth(20ms)
+    level = param.lin(0.0, 0.3)    0.12  |> smooth(50ms)
+
+    tone = saw(note) |> lpf(cut, 0.5)
+    out  = tone * adsr(40ms, 300ms, 0.45, 1.4s, gate, trig) * level
+}
+
+// ── pluck — a string pinging the room, chord tones an octave up ──────────
+process pluck(note, trig) {
+    decay = param.lin(0.5, 0.999) 0.92 |> smooth(20ms)
+    level = param.lin(0.0, 0.6)   0.30 |> smooth(150ms)
+
+    out = karplus(note, decay, trig) * level
+}
+
+// ── bed — the still surface: dry drone under the tail ────────────────────
+process bed() {
+    freq  = param.log(30Hz, 120Hz) 55Hz |> smooth(30ms)
+    level = param.lin(0.0, 0.4)    0.08 |> smooth(100ms)
+
+    out = (sine(freq) + sine(freq * 2.0) * 0.3) * level
+}
+
+// ── heart — a soft kick marking the bar ──────────────────────────────────
+process heart = drums.kick {
+    freq  = 48Hz
+    bend  = 0
+    punch = 0.1
+    body  = 0.33
+    decay = 115ms
+    snap  = 0.94
+    tick  = 1
+    color = 1.6kHz
+    air   = 0
+    drive = 5
+    level = 0.0648
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Score — four bars of harmony, the keys and the string into the room.
+// ─────────────────────────────────────────────────────────────────────────
+
+// one voicing per bar: i — VI — III — v, the tail carrying each into the next
+"<Am9 Fmaj7 Cmaj9 Em7>" |> voicing -> keys
+
+// the string picks chord tones, sparse, an octave above the keys
+"<Am9 Fmaj7 Cmaj9 Em7>" |> n("0 ~ ~ 4 ~ ~ 2 ~") |> octave(1) -> pluck
+
+// how long the string rings, bar by bar: short, short, short, long
+"<0.86 0.86 0.86 0.998>" -> pluck.decay
+
+// one heartbeat a bar
+"1 ~ ~ ~" -> heart
+
+// sends: both melodic voices feed the tank; everything reaches the speakers
+keys  -> verb
+pluck -> verb
+keys  -> out
+pluck -> out
+bed   -> out
+heart -> out
+verb  -> out

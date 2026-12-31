@@ -1,4 +1,4 @@
-/* fugue.fm playground — Sagmeister skin.
+/* fugue.fm playground — paper, ink and signal orange.
  *
  * Cream paper + warm anthracite + signal orange. Bricolage Grotesque italic
  * for the wordmark and panel index numbers; Space Grotesk for body chrome;
@@ -42,6 +42,8 @@
     --signal-sel: rgba(255, 85, 29, 0.3);
     /* translucent accent for text selection; recomputed per-accent in JS */
     --signal-ink: #141414;
+    --signal-on-dark: #ff551d;
+    /* the accent on a dark ground, in both themes; set in JS like the others */
 
     /* REC — the record red. Independent of the accent so a take always reads
        the same colour whatever the signal is set to. */
@@ -101,6 +103,8 @@ body {
     width: 100%;
     height: 100vh;
     display: grid;
+    /* As wide as the window, not as its widest row. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--chrome-h) var(--tabs-h) minmax(0, 1fr) var(--status-h);
     position: relative;
 }
@@ -109,7 +113,7 @@ body.zen .page {
     grid-template-rows: 36px 0 minmax(0, 1fr) 0;
 }
 
-body.zen .tabs,
+body.zen .tabs-row,
 body.zen .status {
     overflow: hidden;
     pointer-events: none;
@@ -300,9 +304,7 @@ body.zen .plate {
     display: none;
 }
 
-/* Transport cluster — play · stop · record · share, icon-only.
-   (The master meter that used to sit here was retired: the mixer panel
-   already shows master + dBFS, so the chrome copy was a duplicate.) */
+/* Transport cluster — play · stop · record · share, icon-only. */
 .cluster {
     display: flex;
     align-items: stretch;
@@ -375,9 +377,16 @@ body.zen .cluster {
     animation: playIdlePulse 1.6s ease-in-out infinite;
 }
 
-/* Record — always armable (never greyed). Pressing it starts playback and
-   arms the take; pressing again finishes (playback keeps running). The red
-   dot is the whole affordance. */
+/* Pressed, and the engine is on its way. */
+.tbtn.play.loading {
+    background: var(--signal-soft);
+}
+
+.tbtn.play.loading .glyph {
+    animation: recBreath 0.7s ease-in-out infinite;
+}
+
+/* Record — opens the bounce-length menu; the red dot is the affordance. */
 .tbtn.rec {
     color: var(--rec);
 }
@@ -388,8 +397,135 @@ body.zen .cluster {
     }
 }
 
-/* Recording — the red dot breathes at a fixed ~1s. No bar, no fill flip:
-   just the dot, so the state reads as "a take is rolling". */
+/* Input — the guitar or microphone a file's `live` hears. */
+.tbtn.plug {
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.tbtn.plug .row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+}
+
+.tbtn.plug .cents {
+    display: none;
+}
+
+.tbtn.plug .led {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    border: 1px solid currentColor;
+}
+
+.tbtn.plug.on .led {
+    background: currentColor;
+}
+
+.tbtn.plug[hidden] {
+    display: none;
+}
+
+.tbtn.plug.on {
+    background: var(--signal);
+    color: var(--signal-ink);
+}
+
+/* The input button as a tuner (main.js, refreshTuner): the note in place of the
+   word, and a mark that slides under it, 50 cents to either side of the middle. */
+.tbtn.plug.tunes {
+    flex-direction: column;
+    gap: 8px;
+    min-width: 94px;
+}
+
+.tbtn.plug.tunes .row {
+    height: 16px;
+}
+
+.tbtn.plug.tunes .cents {
+    display: block;
+    position: relative;
+    width: 62px;
+    height: 7px;
+    border-bottom: 1px solid currentColor;
+}
+
+.tbtn.plug.tunes .cents::before,
+.tbtn.plug.tunes .cents i {
+    content: '';
+    position: absolute;
+    left: calc(50% - 0.5px);
+    bottom: 0;
+    width: 1px;
+    height: 7px;
+    background: currentColor;
+}
+
+.tbtn.plug.tunes .cents i {
+    left: calc(50% - 2.5px);
+    width: 5px;
+    display: none;
+    transition: transform 80ms linear;
+}
+
+.tbtn.plug.tunes.note .cents i {
+    display: block;
+}
+
+.tbtn.plug.tunes.note .led {
+    display: none;
+}
+
+.tbtn.plug.tunes.note .word {
+    font-family: var(--display);
+    font-style: italic;
+    font-size: 19px;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    text-transform: none;
+}
+
+.tbtn.plug.tunes .word sub {
+    font-size: 0.5em;
+    font-style: normal;
+    font-weight: 600;
+    letter-spacing: 0;
+    vertical-align: baseline;
+    margin-left: 1px;
+}
+
+.tbtn.plug.tunes.in-tune {
+    background: var(--ink);
+    color: var(--signal-on-dark);
+}
+
+body.theme-dark .tbtn.plug.tunes.in-tune {
+    background: var(--paper);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tbtn.plug.tunes .cents i {
+        transition: none;
+    }
+}
+
+.tuner-says {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+/* Bouncing — the red dot breathes while the WAV renders. */
 .tbtn.rec.on {
     background: rgba(229, 52, 43, 0.10);
 }
@@ -567,7 +703,7 @@ body.zen .zen-btn {
     font-size: 9.5px;
 }
 
-/* Docs pair — Learn + Ref share one bordered cell, split by an inner rule. */
+/* Docs — the site menu (nav.js) and Ref, a bordered cell each. */
 .docs {
     display: flex;
     align-items: stretch;
@@ -581,6 +717,54 @@ body.zen .zen-btn {
 
 .docs .cheat-btn:last-child {
     border-right: none;
+}
+
+/* The site menu (nav.js): Playground · Learn · GitHub, styled like the
+   docs buttons; the current page carries the accent underline. */
+.site-nav .nav-link {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    border-right: 1px solid var(--hairline);
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 10px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--ink);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 120ms ease, color 120ms ease;
+}
+
+.site-nav .nav-link svg + span {
+    display: none;
+}
+
+.site-nav .nav-link:last-child {
+    border-right: none;
+}
+
+.site-nav .nav-link[aria-current="page"] {
+    box-shadow: inset 0 -3px 0 var(--signal);
+}
+
+@media (hover: hover) {
+    .site-nav .nav-link:hover {
+        background: rgba(20, 20, 20, 0.04);
+        color: var(--signal-deep);
+    }
+}
+
+body.zen .site-nav {
+    display: none;
+}
+
+/* Keyboard focus is always visible, in the accent. */
+:focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: -2px;
 }
 
 /* ── Cheatsheet: header button + dismissible drawer ─────────────────────
@@ -666,7 +850,7 @@ body.zen .cheat-btn {
     gap: 6px;
 }
 
-/* Copy-all icon button — serialises the whole sheet to Markdown for an LLM.
+/* Copy-all icon button — copies llm.md, the text for a language model.
  * Borderless ghost icon, paired with the ✕ close. On success the copy icon
  * swaps to a check; failure tints it deep-signal. */
 .cheat-copyall {
@@ -897,30 +1081,188 @@ body.zen .cheat-btn {
     color: var(--ink);
 }
 
-/* ── Tabs row ───────────────────────────────────────────────────────── */
-.tabs {
+/* ── Browse drawer: the songs and the library, then one item's source ──── */
+.browse-pane {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.browse-pane[hidden] {
+    display: none;
+}
+
+.browse-find {
+    flex: 0 0 auto;
+    margin: 12px 14px 0;
+    padding: 7px 10px;
+    background: var(--paper);
+    border: 1px solid var(--hairline);
+    border-radius: 2px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink);
+}
+
+.browse-row {
+    display: block;
+    width: 100%;
+    padding: 5px 0;
+    background: none;
+    border: none;
+    border-bottom: 1px solid var(--hairline-2);
+    text-align: left;
+    font-family: var(--sans);
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--ink-2);
+    cursor: pointer;
+}
+
+.browse-row[hidden] {
+    display: none;
+}
+
+.browse-row b {
+    margin-right: 8px;
+    font-family: var(--mono);
+    font-weight: 500;
+    color: var(--ink);
+}
+
+.browse-row[aria-current="true"] b {
+    color: var(--signal);
+}
+
+@media (hover: hover) {
+    .browse-row:hover {
+        background: var(--signal-soft);
+    }
+}
+
+.browse-about {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--hairline);
+    font-family: var(--sans);
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--ink-2);
+}
+
+.browse-about b {
+    flex: 1 1 auto;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--ink);
+}
+
+.browse-about p {
+    flex: 1 0 100%;
+    margin: 0;
+}
+
+.browse-act {
+    padding: 6px 12px;
+    background: var(--paper);
+    border: 1px solid var(--ink);
+    border-radius: 3px;
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.browse-act.first {
+    background: var(--signal);
+    border-color: var(--signal);
+    color: var(--signal-ink);
+}
+
+.browse-source {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+/* ── Tabs row: the open files, then the browse button ────────────────── */
+.tabs-row {
     display: flex;
     align-items: stretch;
+    min-width: 0;
     background: var(--paper);
     border-bottom: 1px solid var(--hairline-2);
+}
+
+.tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: stretch;
     overflow-x: auto;
+    /* A tab scrolled flush to the right puts its edge under Browse's, not beside it. */
+    margin-right: -1px;
 }
 
 .file-tab {
-    background: none;
-    border: none;
     border-right: 1px solid var(--hairline-2);
-    padding: 0 16px;
+    padding: 0 12px 0 0;
     font-family: var(--mono);
     font-size: 11px;
-    color: var(--ink-3);
-    cursor: pointer;
+    /* --ink-2: 7.5:1 on the tab ground, over the 4.5:1
+       small text needs (--ink-3 is under it; ratios from the WCAG 2 luminance formula). */
+    color: var(--ink-2);
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
     white-space: nowrap;
     position: relative;
     line-height: 1;
+}
+
+.file-tab .tab-open {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 4px 0 16px;
+    background: none;
+    border: none;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+.browse-btn {
+    flex: 0 0 auto;
+    padding: 0 18px;
+    background: none;
+    border: none;
+    border-left: 1px solid var(--hairline-2);
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 10px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.browse-btn[aria-expanded="true"] {
+    color: var(--signal);
+}
+
+@media (hover: hover) {
+    .browse-btn:hover {
+        color: var(--signal);
+    }
 }
 
 .file-tab .idx {
@@ -949,7 +1291,7 @@ body.zen .cheat-btn {
 .file-tab.active .idx {
     background: var(--signal);
     border-color: var(--signal);
-    color: var(--ink);
+    color: var(--signal-ink);
 }
 
 .file-tab.active::after {
@@ -975,19 +1317,22 @@ body.zen .cheat-btn {
 }
 
 .file-tab .close {
+    background: none;
+    border: none;
     font-family: var(--sans);
     font-size: 13px;
     line-height: 1;
-    color: var(--ink-4);
+    color: var(--ink-3);
     opacity: 0;
-    /* revealed on hover / active — layout stays stable */
+    /* revealed on hover / active / focus — layout stays stable */
     cursor: pointer;
-    padding: 0 1px;
+    padding: 2px 3px;
     border-radius: 2px;
     transition: opacity .12s, color .12s, background .12s;
 }
 
-.file-tab.active .close {
+.file-tab.active .close,
+.file-tab .close:focus-visible {
     opacity: 1;
 }
 
@@ -1090,6 +1435,29 @@ body.zen .panels-col {
     transform: translateY(1px) rotate(-1deg);
 }
 
+.editor-head button.meta {
+    padding: 0;
+    background: none;
+    border: none;
+    cursor: pointer;
+}
+
+.editor-head button.meta:hover {
+    color: var(--signal);
+}
+
+/* The text is ahead of the sound. The fill goes past the label by its shadow, so
+   nothing beside it moves. */
+.editor-head button.meta.ahead {
+    background: var(--signal);
+    color: var(--signal-ink);
+    box-shadow: 0 0 0 4px var(--signal);
+}
+
+.editor-head button.ahead:focus-visible {
+    outline-color: var(--signal-ink);
+}
+
 .editor-head .pos {
     font-family: var(--mono);
     font-size: 10px;
@@ -1112,6 +1480,11 @@ body.zen .panels-col {
 
 .editor-body .cm-editor.cm-focused {
     outline: none;
+}
+
+/* The character that would join with its neighbour into an arrow (main.js). */
+.no-liga {
+    font-feature-settings: "liga" 0, "calt" 0;
 }
 
 /* Eval flash — orange wash on the evaluated lines. */
@@ -1140,12 +1513,35 @@ body.zen .panels-col {
  * string-tag class on specificity, no !important needed.
  *
  * Paint-only (background + color), so the line never reflows as steps mount and
- * unmount — NO padding/border/margin/font-weight (the original chip's jitter). */
+ * unmount — NO padding/border/margin/font-weight. */
 .cm-pattern-active,
 .cm-pattern-active span {
     background-color: var(--signal);
     color: var(--signal-ink);
     border-radius: 2px;
+}
+
+/* Faster than 30 Hz (steps.js): lit, and still. */
+.cm-pattern-glow,
+.cm-pattern-glow span {
+    background-color: color-mix(in srgb, var(--signal) 45%, var(--signal-soft));
+    color: var(--ink);
+    border-radius: 2px;
+}
+
+/* A signal route: as bright as the knob it drives is high. */
+.cm-pattern-pulse,
+.cm-pattern-pulse span {
+    background-color: color-mix(in srgb, var(--signal) calc(var(--pulse, 1) * 90%), var(--signal-soft));
+    color: var(--ink);
+    border-radius: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .cm-pattern-pulse,
+    .cm-pattern-pulse span {
+        background-color: var(--signal);
+        color: var(--signal-ink);
+    }
 }
 
 /* Compile/boot error — an overlay pinned to the bottom edge of the editor, so
@@ -1240,6 +1636,25 @@ body.zen .panels-col {
     letter-spacing: -0.04em;
 }
 
+.boot-error-retry {
+    margin-top: 10px;
+    padding: 6px 12px;
+    background: var(--signal);
+    color: var(--signal-ink);
+    border: none;
+    border-radius: 3px;
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.boot-error-retry[hidden] {
+    display: none;
+}
+
 .boot-error-msg {
     font-family: var(--mono);
     font-size: 11.5px;
@@ -1252,15 +1667,9 @@ body.zen .panels-col {
     overflow-x: auto;
 }
 
-/* ── Inline @param slider — pinned to the right of its code line ─────
- * The CodeMirror widget mounts at the value token but is absolutely
- * positioned so the line's text (range annotation, modifiers) flows
- * naturally to its left while every slider lines up on the same right
- * edge. The line gets `position: relative` and a min-width that fills
- * the scroller, so the slider docks to the editor's right edge even
- * for short lines (and to the longest-line edge once horizontal scroll
- * is active). */
+/* ── Inline `param` knob — a round knob in the code line, after its number ── */
 .cm-param-knob {
+    touch-action: none;
     display: inline-grid;
     place-items: center;
     position: relative;
@@ -1270,6 +1679,11 @@ body.zen .panels-col {
     vertical-align: 3px;
     cursor: ns-resize;
     user-select: none;
+}
+
+.cm-param-knob.driven {
+    cursor: default;
+    opacity: 0.45;
 }
 
 .cm-param-knob .ring {
@@ -1321,6 +1735,7 @@ body.zen .panels-col {
     overflow: hidden;
     display: grid;
     /* mixer · figure (flexes to fill). */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(140px, auto) minmax(0, 1fr);
     min-height: 0;
 }
@@ -1396,7 +1811,7 @@ body.zen .panels-col {
     max-height: 35vh;
 }
 
-/* Six columns: idx · name · slider+vu · m/s · dB. */
+/* Five columns: idx · name · slider+vu · m/s · dB. */
 .channel-strip {
     display: grid;
     grid-template-columns: 18px minmax(74px, 0.9fr) minmax(0, 2fr) 56px 50px;
@@ -1447,6 +1862,7 @@ body.zen .panels-col {
 
 /* Slider + integrated VU — the slider's track is the meter. */
 .gain-slider {
+    touch-action: pan-y; /* a swipe up or down scrolls the panel */
     position: relative;
     width: 100%;
     height: 18px;
@@ -1549,16 +1965,30 @@ body.zen .panels-col {
 
 .ms-buttons button.on.solo {
     background: var(--signal);
-    color: var(--ink);
+    color: var(--signal-ink);
     border-color: var(--signal);
 }
 
-.ms-buttons button:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
+/* The master's, where a voice has its solo button. */
+.clip-lamp {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    border: 1.2px solid var(--hairline);
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 8.5px;
+    line-height: 1;
+    color: var(--ink-4);
 }
 
-/* Live-MIDI arm (docs/midi.md): the MIDI-connector glyph lights when armed and
+.clip-lamp.on {
+    background: var(--signal);
+    border-color: var(--signal);
+    color: var(--signal-ink);
+}
+
+/* Live-MIDI arm: the MIDI-connector glyph lights when armed and
    the strip glows — the keyboard now plays this voice, overriding its pattern. */
 .ms-buttons button.arm {
     display: flex;
@@ -1573,7 +2003,7 @@ body.zen .panels-col {
     display: block;
 }
 
-/* The two armed modes read as how *full* the button is (docs/midi.md):
+/* The two armed modes read as how *full* the button is:
    override  = a diagonal HALF fill — live plays *over* the pattern (it's still
                there underneath);
    MIDI-only = a FULL fill — the pattern is muted, only the keyboard sounds.
@@ -1700,6 +2130,7 @@ body.zen .panels-col {
 }
 
 .ctl {
+    touch-action: none;
     display: flex;
     flex-direction: column;
     gap: 1px;
@@ -1813,7 +2244,7 @@ body.zen .panels-col {
     background: var(--surface);
 }
 
-/* SVG figure styling — class names match the existing main.js drawers. */
+/* SVG figure styling — the class names are those main.js draws with. */
 .fig-svg {
     width: 100%;
     height: 100%;
@@ -1829,12 +2260,6 @@ body.zen .panels-col {
 
 .fig-svg .ax {
     stroke: var(--hairline-2);
-    stroke-width: 1;
-    fill: none;
-}
-
-.fig-svg .ax-strong {
-    stroke: var(--hairline);
     stroke-width: 1;
     fill: none;
 }
@@ -1881,6 +2306,7 @@ body.zen .panels-col {
      * otherwise produce. The foreground stays constant (cream text, dark ink on
      * the orange chip) in both themes, so it's pinned to local vars that don't
      * flip; only the ground tone changes per theme (body.theme-dark .status). */
+    --signal: var(--signal-on-dark);
     --status-fg: #ece6d4;
     /* cream text — stable across themes */
     --status-kbd-ink: #141414;
@@ -2041,9 +2467,8 @@ body.theme-dark .status {
 }
 
 /* ── MIDI — an I/O status chunk, same family as SR / Buf / Eng ───────── */
-/* The outer .chunk.midi groups the clickable toggle and the (hidden-until-
-   playable) target select into one ledger entry. The toggle carries .lbl /
-   .val / .dot, so it inherits the shared chunk glyph styling. */
+/* The toggle carries .lbl / .val / .dot, so it inherits the shared chunk
+   glyph styling. */
 .status .midi {
     white-space: nowrap;
 }
@@ -2105,68 +2530,6 @@ body.theme-dark .status {
     cursor: default;
 }
 
-/* target select — appears only once the patch exposes a note/trig port */
-.status .midi-target {
-    position: relative;
-    /* anchor for the accent caret overlay */
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    margin-left: 9px;
-    padding-left: 9px;
-    border-left: 1px solid var(--ink-3);
-}
-
-.status .midi-target[hidden] {
-    display: none;
-}
-
-.status .midi-target .pre {
-    font-family: var(--sans);
-    font-weight: 700;
-    font-size: 8px;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: var(--ink-3);
-}
-
-.status .midi-target .sel {
-    appearance: none;
-    -webkit-appearance: none;
-    font-family: var(--mono);
-    font-size: 10.5px;
-    color: var(--status-fg);
-    /* faint chip fill — --status-fg (#ece6d4) at 8% */
-    background: rgba(236, 230, 212, 0.08);
-    border: 1px solid var(--ink-3);
-    border-radius: 3px;
-    padding: 1px 18px 1px 6px;
-    cursor: pointer;
-}
-
-@media (hover: hover) {
-    .status .midi-target .sel:hover {
-        border-color: var(--signal);
-    }
-}
-
-/* ▾ caret painted in the live accent via a mask, so it tracks both the theme
-   and the runtime accent picker. A baked-in SVG `fill` would freeze it orange
-   while the dot and hover-border beside it follow var(--signal). */
-.status .midi-target::after {
-    content: "";
-    position: absolute;
-    right: 6px;
-    top: 50%;
-    width: 8px;
-    height: 6px;
-    transform: translateY(-50%);
-    background: var(--signal);
-    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6'%3E%3Cpath d='M0 0l4 6 4-6z'/%3E%3C/svg%3E") center / contain no-repeat;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6'%3E%3Cpath d='M0 0l4 6 4-6z'/%3E%3C/svg%3E") center / contain no-repeat;
-    pointer-events: none;
-}
-
 /* ─────────────────────────── LEARN MODAL ───────────────────────────
    The 8-lesson primer, floated over the live playground as an iframe.
    The scrim dims the session; the frame is the modal card. The iframe
@@ -2195,9 +2558,116 @@ body.theme-dark .status {
     box-shadow: 0 40px 90px -30px rgba(20, 18, 12, 0.6);
 }
 
+/* ─────────────────────────── BOOT SPLASH ───────────────────────────
+   Full-page loader shown until the app is ready (fonts + wasm + patches).
+   The centered wordmark echoes the top-left logo; a thin progress bar below
+   fills through real load milestones (main.js: bootProgress/bootDone). In the
+   initial HTML so it paints before main.js runs. */
+.boot-splash {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--paper);
+    opacity: 1;
+    transition: opacity 0.42s ease;
+}
+
+/* Lifted once ready — fade out, then main.js removes it from the DOM. */
+.boot-splash.done {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.boot-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    /* Optically centered — nudged a touch above dead-centre so the mark reads
+       as the anchor, not the bar. */
+    transform: translateY(-5%);
+    padding: 0 24px;
+}
+
+/* Same construction as .wordmark / .about-mark — display italic + orange dot. */
+.boot-mark {
+    font-family: var(--display);
+    font-weight: 700;
+    font-style: italic;
+    font-size: clamp(42px, 7vw, 60px);
+    line-height: 1;
+    letter-spacing: -0.035em;
+    color: var(--ink);
+    display: inline-flex;
+    align-items: baseline;
+}
+
+.boot-mark .dot {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    background: var(--signal);
+    border-radius: 50%;
+    margin: 0 5px 6px;
+    flex: 0 0 auto;
+}
+
+.boot-mark .tld {
+    font-weight: 400;
+    font-style: italic;
+    color: var(--ink-2);
+    font-size: 0.6em;
+    letter-spacing: -0.02em;
+    align-self: flex-end;
+    margin-bottom: 6px;
+    margin-left: 3px;
+}
+
+.boot-track {
+    position: relative;
+    width: clamp(150px, 22vw, 210px);
+    height: 3px;
+    background: var(--recess);
+    border-radius: 2px;
+    overflow: hidden;
+}
+
+.boot-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 8%;                 /* seeded so the bar isn't empty on first paint */
+    background: var(--signal);
+    border-radius: 2px;
+    transition: width 0.42s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* A soft highlight sweep keeps the bar alive while a part (the wasm compile,
+   the song fetch) is in flight and the width sits still. */
+.boot-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    animation: boot-shimmer 1.15s ease-in-out infinite;
+}
+
+@keyframes boot-shimmer {
+    from { transform: translateX(-100%); }
+    to   { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .boot-splash { transition: none; }
+    .boot-fill { transition: none; }
+    .boot-fill::after { animation: none; }
+}
+
 /* ─────────────────────────── ABOUT MODAL ───────────────────────────
    A small card floated over the session from the wordmark / version pill
-   (the two "about" doors). Same scrim as Learn; placeholder content. */
+   (the two "about" doors). Same scrim as Learn. */
 .about-overlay {
     position: fixed;
     inset: 0;
@@ -2353,6 +2823,59 @@ body.theme-dark .status {
     color: var(--ink-3);
 }
 
+/* ── Narrow desktops and tablets on their side ───────────────────────────
+ * Both columns stay; the top bar and the figure's head tighten so that they
+ * fit from 901px up, with the input button too. */
+@media (min-width: 901px) and (max-width: 1179px) {
+    .plate > span {
+        display: none;
+    }
+
+    .cluster {
+        margin-left: 0;
+    }
+
+    .tbtn {
+        padding: 0 10px;
+    }
+
+    .tbtn.plug,
+    .site-nav .nav-link,
+    .cheat-btn,
+    .zen-btn {
+        padding: 0 9px;
+        letter-spacing: 0.1em;
+    }
+
+    .theme-toggle button {
+        width: 30px;
+    }
+
+    .accents {
+        gap: 7px;
+        padding: 0 10px;
+    }
+
+    .figure-panel .panel-head {
+        padding-left: 12px;
+    }
+
+    .right-meta,
+    .spec-ctl {
+        gap: 8px;
+    }
+
+    .fig-tab {
+        padding: 0 7px;
+        letter-spacing: 0.08em;
+    }
+
+    .hold-btn {
+        padding: 0 2px;
+        letter-spacing: 0.08em;
+    }
+}
+
 /* ════════════════════════════ MOBILE LAYER ════════════════════════════
  *
  * The desktop layout is a fixed two-column grid (editor | panels). On phones
@@ -2361,7 +2884,7 @@ body.theme-dark .status {
  *
  * The mobile-only elements (#menu-btn, .hotswap-m, .mobile-nav, .sheet,
  * .sheet-scrim) carry their full styling here but stay display:none until the
- * @media breakpoint flips them on — so desktop is byte-for-byte unchanged.
+ * @media breakpoint flips them on.
  * ══════════════════════════════════════════════════════════════════════ */
 
 /* ── Mobile-only elements: defined, but hidden on desktop ─────────────── */
@@ -2375,6 +2898,11 @@ body.theme-dark .status {
 
 /* ══ Phones + portrait tablets ═════════════════════════════════════════ */
 @media (max-width: 900px) {
+
+    /* A finger's worth of tab. */
+    :root {
+        --tabs-h: 40px;
+    }
 
     /* The page grows a 5th row for the bottom nav. dvh (not vh) tracks the
        *visible* viewport, so the nav isn't pushed behind Safari's toolbars /
@@ -2390,6 +2918,28 @@ body.theme-dark .status {
        stays reachable. The active tab already shows it via `.file-tab.active`. */
     .file-tab .close {
         opacity: 1;
+        width: 40px;
+        height: 100%;
+    }
+
+    .file-tab {
+        padding-right: 0;
+    }
+
+    .tab-add {
+        flex: 0 0 40px;
+    }
+
+    .browse-btn {
+        padding: 0 12px;
+    }
+
+    .browse-row {
+        padding: 10px 0;
+    }
+
+    .browse-act {
+        min-height: 40px;
     }
 
     /* ── Chrome: brand + transport + hamburger only ─────────────────── */
@@ -2399,6 +2949,12 @@ body.theme-dark .status {
 
     .wordmark {
         font-size: 26px;
+    }
+
+    .tbtn.plug {
+        padding: 0 8px;
+        font-size: 9px;
+        letter-spacing: 0.04em;
     }
 
     .about-cue {
@@ -2454,6 +3010,7 @@ body.theme-dark .status {
 
     .editor {
         border-right: none;
+        grid-template-rows: 44px minmax(0, 1fr);
     }
 
     /* data-mview on <body> selects which pane is live. */
@@ -2497,7 +3054,8 @@ body.theme-dark .status {
         padding: 0 16px;
     }
 
-    #editor-meta,
+    #update-btn,
+    #format-btn,
     #editor-pos {
         display: none;
     }
@@ -2506,11 +3064,16 @@ body.theme-dark .status {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 6px 13px;
-        background: var(--signal);
-        color: var(--signal-ink);
+        height: auto;
+        align-self: stretch;
+        min-height: 44px;
+        margin-right: -16px; /* to the edge, over the head's padding */
+        padding: 0 16px;
+        background: none;
+        color: var(--ink);
         border: none;
-        border-radius: 4px;
+        border-left: 1px solid var(--hairline-2);
+        border-radius: 0;
         font-family: var(--sans);
         font-weight: 700;
         font-size: 10px;
@@ -2518,6 +3081,11 @@ body.theme-dark .status {
         text-transform: uppercase;
         cursor: pointer;
         line-height: 1;
+    }
+
+    .hotswap-m.ahead {
+        background: var(--signal);
+        color: var(--signal-ink);
     }
 
     /* A touch larger code for thumbs. */
@@ -2532,9 +3100,9 @@ body.theme-dark .status {
             "idx  name db"
             "fade fade ms";
         height: auto;
-        row-gap: 9px;
+        row-gap: 2px;
         column-gap: 10px;
-        padding: 11px 16px;
+        padding: 9px 16px;
         align-items: center;
     }
 
@@ -2548,7 +3116,7 @@ body.theme-dark .status {
 
     .channel-strip .gain-slider {
         grid-area: fade;
-        height: 26px;
+        height: 40px;
     }
 
     .channel-strip .ms-buttons {
@@ -2559,14 +3127,19 @@ body.theme-dark .status {
         grid-area: db;
     }
 
-    /* Bigger M/S touch targets. */
-    .ms-buttons button {
-        width: 30px;
-        height: 26px;
+    /* M/S touch targets, and the lamp in line with them. */
+    .ms-buttons {
+        gap: 6px;
+    }
+
+    .ms-buttons button,
+    .clip-lamp {
+        width: 44px;
+        height: 40px;
         font-size: 11px;
     }
 
-    /* Per-voice MIDI arm is desktop-only for now (docs/midi.md). Match the base
+    /* Per-voice MIDI arm is desktop-only. Match the base
        `.ms-buttons button.arm { display: flex }` specificity (0,2,1) so this
        wins by source order — `.ms-buttons .arm` (0,2,0) would lose to it. */
     .ms-buttons button.arm {
@@ -2592,7 +3165,7 @@ body.theme-dark .status {
         display: block;
     }
 
-    /* ── Status bar: keep SR · Eng · log; drop the rest ─────────────── */
+    /* ── Status bar ─────────────────────────────────────────────────── */
     .status {
         padding: 0 14px;
         gap: 14px;
@@ -2783,6 +3356,34 @@ body.theme-dark .status {
         color: var(--signal-ink);
         border-color: var(--signal);
     }
+
+    .sheet-nav {
+        gap: 8px;
+    }
+
+    .sheet-nav .nav-link {
+        flex: 1;
+        padding: 13px 0;
+        text-align: center;
+        border: 1.2px solid var(--hairline);
+        border-radius: 4px;
+        font-family: var(--sans);
+        font-weight: 700;
+        font-size: 10px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--ink);
+        text-decoration: none;
+    }
+
+    .sheet-nav .nav-link svg {
+        margin: -4px 6px -4px 0;
+        vertical-align: middle;
+    }
+
+    .sheet-nav .nav-link[aria-current="page"] {
+        border-color: var(--signal);
+    }
 }
 
 /* ══ Narrow phones ═════════════════════════════════════════════════════ */
@@ -2802,5 +3403,21 @@ body.theme-dark .status {
 
     .menu-btn {
         width: 42px;
+    }
+}
+
+/* ══ Fingers, at any width ═════════════════════════════════════════════ */
+@media (pointer: coarse) {
+    /* iOS zooms the page in on a field whose text is under 16px. */
+    .editor-body .cm-content,
+    .browse-find {
+        font-size: 16px;
+    }
+
+    /* Round each inline knob: a line high, and not over the number before it. */
+    .cm-param-knob::before {
+        content: '';
+        position: absolute;
+        inset: -7px -10px -7px -8px;
     }
 }

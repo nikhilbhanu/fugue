@@ -6,9 +6,9 @@
 <title>fugue.fm — Learn</title>
 <!--
   The Fugue language tutorial, driven by the real engine.
-  Every lesson generates a real .fugue source from its controls and plays it
-  through the WASM interpreter on an AudioWorklet (the same engine the
-  playground runs). The code shown IS the code playing — there is no mock.
+  Lessons 1 to 7 write a .fugue source from their controls, lesson 8 loads
+  slipstream.fugue, and each plays through the WASM interpreter on an AudioWorklet
+  (the same engine the playground runs). The code shown IS the code playing.
   Lessons 1–8: Beats · Sounds · Basslines · Chords · Melodies · Movement · Arrange · The whole piece.
 
   Surfaced as a modal inside the playground via an overlay <iframe> (?modal=1):
@@ -16,9 +16,7 @@
   parent; the parent can post {type:"fugue-learn-stop"} to suspend audio. Loaded
   directly (no ?modal) it still works standalone — close navigates to ../.
 -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&family=Caveat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../vendor/fonts.css">
 <style>
 :root{
   --paper:#ece6d4; --surface:#f5f0de; --surface-2:#e0d9c2; --recess:#cec5a9;
@@ -29,8 +27,7 @@
   --sans:'Space Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif;
   --mono:'JetBrains Mono','SF Mono',Menlo,Consolas,monospace;
   --hand:'Caveat','Spectral',cursive;
-  /* single-accent: legacy per-lesson accent vars all collapse to --signal,
-     so the existing lesson JS (which sets --rowc to these) needs no edits. */
+  /* single-accent: the names the lessons colour by are all --signal. */
   --ember:var(--signal); --teal:var(--signal); --gold:var(--signal);
   --violet:var(--signal); --rose:var(--signal); --accent:var(--signal);
 }
@@ -50,6 +47,9 @@ body{
   font-feature-settings:"kern" 1,"liga" 1,"tnum" 1;
   -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;overflow:hidden;
 }
+
+/* The character that would join with its neighbour into an arrow (hl below). */
+.no-liga{font-feature-settings:"liga" 0,"calt" 0;}
 
 /* ── modal shell ─────────────────────────────────────────────────── */
 .modal{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--paper);overflow:hidden;}
@@ -103,6 +103,11 @@ button.play .ico{width:0;height:0;border-style:solid;border-width:5px 0 5px 8px;
 button.play.on{background:var(--signal);border-color:var(--signal);color:var(--signal-ink);}
 button.play.on .ico{border:none;width:8px;height:8px;background:var(--signal-ink);}
 
+/* Steps, chips and pips are buttons: no browser font, padding or frame. */
+:where(button.cell,button.nstep,button.chip,button.pip){font:inherit;color:inherit;padding:0;margin:0;-webkit-appearance:none;appearance:none;}
+:focus-visible{outline:2px solid var(--signal);outline-offset:2px;}
+.err{margin-top:14px;padding:8px 10px;border-left:2px solid var(--signal-deep);font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;color:var(--ink);}
+
 /* ── step grid ───────────────────────────────────────────────────── */
 .grid-rows{display:flex;flex-direction:column;gap:10px;}
 .grid-row{display:grid;grid-template-columns:80px 1fr;align-items:center;gap:16px;}
@@ -121,7 +126,7 @@ button.play.on .ico{border:none;width:8px;height:8px;background:var(--signal-ink
 /* ── knobs ───────────────────────────────────────────────────────── */
 .knobs{display:flex;gap:26px;flex-wrap:wrap;}
 .knob{display:flex;flex-direction:column;align-items:center;gap:9px;user-select:none;}
-.dial{width:46px;height:46px;position:relative;cursor:ns-resize;border-radius:50%;border:1.4px solid var(--hairline);transition:border-color .12s;}
+.dial{width:46px;height:46px;position:relative;cursor:ns-resize;border-radius:50%;border:1.4px solid var(--hairline);transition:border-color .12s;touch-action:none;}
 .dial:hover{border-color:var(--ink-3);}
 /* Anchor the pointer's base at the exact dial centre. left/top:50% is
    border-safe (a fixed px top + the 1.4px border-box border put the pivot
@@ -239,7 +244,7 @@ window.__fugueTheme = function (theme, accent) {
       <section class="lesson" data-lesson="1">
         <div class="num">LESSON <b>01</b> · BEATS</div>
         <h2>A pattern is a <em>string of time.</em></h2>
-        <p class="prose">Type a rhythm between quotes, route it into a drum with <code>-&gt;</code>, and it plays. A <code>1</code> is a hit, a <code>~</code> is a rest. The line reads left to right, exactly like the music: <b>source → instrument → speakers</b>.</p>
+        <p class="prose">Type a rhythm between quotes, route it into a drum with <code>-&gt;</code>, send the drum to <code>out</code>, and it plays. A <code>1</code> is a hit, a <code>~</code> is a rest. The line reads left to right, exactly like the music: <b>source → instrument → speakers</b>.</p>
         <p class="prose">Toggle the steps below. The fugue code rewrites itself to match what you hear.</p>
         <div class="rig">
           <div class="rig-head">
@@ -260,7 +265,7 @@ window.__fugueTheme = function (theme, accent) {
         <div class="num">LESSON <b>02</b> · SOUNDS</div>
         <h2>Build an instrument with <em>one pipe.</em></h2>
         <p class="prose">Drums are processes someone already wrote. Here's how they're made. A <code>process</code> is a signal flowing through functions — the <code>|&gt;</code> pipe sends a raw <code>saw</code> wave through a <b>filter</b> and an <b>envelope</b> until it's an instrument.</p>
-        <p class="prose">The knobs <em>are</em> the parameters in the code. Turn them — hear a buzzy saw become a soft pluck or a screaming lead. This is the part Tidal doesn't have: the sound is yours to shape.</p>
+        <p class="prose">The knobs <em>are</em> the parameters in the code. Turn them — hear a buzzy saw become a soft pluck or a screaming lead. The instrument is code in the same file as the pattern, so the sound is yours to shape.</p>
         <div class="rig">
           <div class="rig-head">
             <div class="rig-title">process · tone(note)</div>
@@ -300,16 +305,16 @@ window.__fugueTheme = function (theme, accent) {
       <section class="lesson" data-lesson="4">
         <div class="num">LESSON <b>04</b> · CHORDS</div>
         <h2>One chord, <em>many voices.</em></h2>
-        <p class="prose">Write a chord by name and Fugue knows its notes. The <code>|&gt;</code> pipe sends it through <code>voicing</code> to spread it nicely, and routing it to a process plays that process <b>once per note at the same time</b> — that's polyphony, for free.</p>
-        <p class="prose">Pick a chord for each half of the bar. The progression loops; the same <code>keys</code> instrument voices all of them.</p>
+        <p class="prose">Write a chord by name and Fugue knows its notes. The <code>|&gt;</code> pipe sends it through <code>voicing</code> to spread it nicely, and routing it to a process plays that process <b>once per note at the same time</b>: that's polyphony, up to the <code>voices 6</code> it asks for.</p>
+        <p class="prose">Pick a chord for each of two bars: <code>&lt; &gt;</code> plays one of its steps a bar, in turn. The progression loops; the same <code>keys</code> instrument voices all of them.</p>
         <div class="rig">
           <div class="rig-head">
-            <div class="rig-title">keys · &lt;chord chord&gt; · 1 per ½ bar</div>
+            <div class="rig-title">keys · &lt;chord chord&gt; · 1 per bar</div>
             <button class="play" id="p4"><span class="ico"></span>play</button>
           </div>
           <div class="slot-row">
-            <div class="slot"><div class="slabel">first half</div><div class="chips" data-slot="0" id="ch0"></div></div>
-            <div class="slot"><div class="slabel">second half</div><div class="chips" data-slot="1" id="ch1"></div></div>
+            <div class="slot"><div class="slabel">first bar</div><div class="chips" data-slot="0" id="ch0"></div></div>
+            <div class="slot"><div class="slabel">second bar</div><div class="chips" data-slot="1" id="ch1"></div></div>
           </div>
           <div class="grid-row"><div class="label" style="--rowc:var(--rose)"><span class="sw"></span>keys</div><div class="cells" id="g4" style="--n:2"></div></div>
         </div>
@@ -324,7 +329,7 @@ window.__fugueTheme = function (theme, accent) {
       <section class="lesson" data-lesson="5">
         <div class="num">LESSON <b>05</b> · MELODIES</div>
         <h2>Bend a line with <em>combinators.</em></h2>
-        <p class="prose">A melody is just a higher pattern — but outside the quotes you can <b>transform</b> it with <code>|&gt;</code>, the same pipe you used on chords. <code>rev</code> plays it backwards; <code>jux(rev)</code> sends the original to the left ear and a reversed copy to the right; <code>every(4, rev)</code> flips it only on the fourth bar, so it never quite repeats.</p>
+        <p class="prose">A melody is just a higher pattern — but outside the quotes you can <b>transform</b> it with <code>|&gt;</code>, the same pipe you used on chords. <code>rev</code> plays it backwards; <code>off(0, rev)</code> lays a reversed copy over the original; <code>every(4, rev)</code> flips one bar in every four.</p>
         <p class="prose">Write the notes once. Let the combinator keep them alive.</p>
         <div class="rig">
           <div class="rig-head"><div class="rig-title">lead · A-minor pentatonic</div><button class="play" id="p5"><span class="ico"></span>play</button></div>
@@ -332,14 +337,14 @@ window.__fugueTheme = function (theme, accent) {
           <div class="note-row"><div class="label" style="--rowc:var(--gold)"><span class="sw"></span>lead</div><div class="steps-note" id="g5" style="--n:8"></div></div>
         </div>
         <div class="code"><div class="bar"><span class="d"></span><span class="d"></span><span class="d"></span><span class="fn">lead.fugue</span></div><pre id="c5"></pre></div>
-        <div class="tip">Try <b>jux(rev)</b> and listen wide — the same notes, mirrored across the stereo field.</div>
+        <div class="tip">Try <b>off(0, rev)</b> — the reversed copy plays in the rests of the original.</div>
       </section>
 
       <!-- ───────────── LESSON 6 — MOVEMENT ───────────── -->
       <section class="lesson" data-lesson="6">
         <div class="num">LESSON <b>06</b> · MOVEMENT</div>
         <h2>Wire one thing <em>into another.</em></h2>
-        <p class="prose">This is the part no pattern language has. The score is a <b>patchbay</b>: any signal can drive any parameter. The <code>kick</code> routed into <code>pad.duck</code> ducks the pad on every hit — sidechain, as one line of wiring. Inside the pad, an <code>lfo</code> breathes the filter <code>cut</code> so it never sits still.</p>
+        <p class="prose">The score is also a <b>patchbay</b>: a signal can turn any knob a process has. The <code>kick</code> routed into <code>pad.duck</code> ducks the pad on every hit — sidechain, as one line of wiring. Inside the pad, a slow <code>sine</code> breathes the filter <code>cut</code> so it never sits still.</p>
         <p class="prose">Turn the LFO up. Toggle the sidechain. The pad never stops moving.</p>
         <div class="rig">
           <div class="rig-head"><div class="rig-title">pad + kick · routed</div><button class="play" id="p6"><span class="ico"></span>play</button></div>
@@ -368,15 +373,15 @@ window.__fugueTheme = function (theme, accent) {
       <section class="lesson" data-lesson="8">
         <div class="num">LESSON <b>08</b> · THE WHOLE PIECE</div>
         <h2>Every part, <em>at once.</em></h2>
-        <p class="prose">Here is everything you've learned, playing together: a kit, a bassline on the chord roots, voiced chords, a lead, and a sidechained bed — the bones of <code>slipstream</code>, the reference track. It's just the lines from the lessons above, stacked in one file.</p>
+        <p class="prose">Here is everything you've learned, playing together: <code>slipstream</code>, one of the Playground's songs — a kit, a bassline on the chord roots, voiced chords, a lead and a sidechained room, all written with the pieces from the lessons above.</p>
         <p class="prose">Mute the voices one at a time to hear how each layer carries its weight.</p>
         <div class="rig">
-          <div class="rig-head"><div class="rig-title">slipstream · condensed</div><button class="play" id="p8"><span class="ico"></span>play</button></div>
+          <div class="rig-head"><div class="rig-title">slipstream</div><button class="play" id="p8"><span class="ico"></span>play</button></div>
           <div class="chips" id="mute8" style="margin-bottom:18px"></div>
-          <div class="grid-row"><div class="label" style="--rowc:var(--gold)"><span class="sw"></span>mix</div><div class="cells" id="g8" style="--n:16"></div></div>
+          <div class="grid-row"><div class="label" style="--rowc:var(--gold)"><span class="sw"></span>mix</div><div class="cells" id="g8" style="--n:8"></div></div>
         </div>
         <div class="code"><div class="bar"><span class="d"></span><span class="d"></span><span class="d"></span><span class="fn">slipstream.fugue</span></div><pre id="c8"></pre></div>
-        <div class="tip">This is the real engine playing slipstream.fugue from the reference — bit-for-bit the same source the playground runs. Mute layers to hear how each carries its weight.</div>
+        <div class="tip">This is slipstream.fugue exactly as the Playground plays it.</div>
       </section>
 
       <!-- FOOTER -->
@@ -384,6 +389,7 @@ window.__fugueTheme = function (theme, accent) {
         <div class="arc">FUGUE · the primer · lessons 01–08<br/>beats → sounds → basslines → chords → melodies → movement → arrange → <b>the whole piece</b></div>
         <h3>Now go make something.</h3>
         <button class="back">▸ Back to the playground</button>
+        <div class="arc" style="margin-top:22px">This page counts visits with GoatCounter: no cookies, no personal data, nothing about what you write or play.</div>
       </footer>
 
     </div>
@@ -392,13 +398,8 @@ window.__fugueTheme = function (theme, accent) {
 
 <script type="module">
 /* ════════════════════════════════════════════════════════════════════
-   The Fugue Primer — driven by the real engine.
-
-   Every lesson generates a real `.fugue` source from its UI state and plays
-   it through the WASM interpreter on an AudioWorklet (the same engine the
-   playground runs). The code you see IS the code that's playing. There is no
-   mock — toggling a cell, turning a knob, or picking a chord rewrites the
-   source and hot-swaps it live.
+   The Fugue Primer. Toggling a cell, turning a knob, or picking a chord
+   rewrites the lesson's source and hot-swaps it live.
    ════════════════════════════════════════════════════════════════════ */
 import { EngineCore } from "../engine-core.js";
 
@@ -406,70 +407,105 @@ import { EngineCore } from "../engine-core.js";
 let engineStep = null;   // active EngineStep instance (drives cursor via onMeter)
 let readyCb = null;      // one-shot callback fired on engine {ok} ack (lesson 8 mute replay)
 const core = new EngineCore({
-  onError: (m) => console.warn("[fugue]", m),
-  onMeter: () => { if (engineStep) engineStep.tick(core.audioCtx?.currentTime ?? 0); },
-  onReady: () => { if (readyCb) { readyCb(); readyCb = null; } },
+  onError: (m) => showError(m),
+  onFatal: (m) => { showError(m); stopAll(); },
+  onOverload: (m) => { showError(m); stopAll(); },
+  // The system took the audio, or the page was left: the button says so.
+  onState: () => { if (current && !core.running) stopAll(); },
+  onMeter: ({ tap }) => engineStep?.tick(tap[1]),
+  onReady: () => { const cb = readyCb; readyCb = null; cb?.(); },
 });
-window.__fugueCore = core;   // test/debug hook — inspect voices + levels live
 let current = null;          // { stop } of the lesson currently playing
-const CYCLE = (bpm) => 240000 / bpm;   // one cycle = one bar = 4 beats (ms)
+let latest = null;           // the last press of a play button, null once stopped
+let startedWith = "";        // the source the engine was last started with
 
 function btnOn(b)  { b.classList.add("on");  b.childNodes[1].nodeValue = "stop"; }
 function btnOff(b) { b.classList.remove("on"); b.childNodes[1].nodeValue = "play"; }
 
-async function stopAll() {
+// A lesson that could not play says why under its rig (the next play starts
+// a fresh engine).
+function showError(message) {
+  const msg = String(message).replace(/^Error:\s*/, "");
+  const btn = document.querySelector("button.play.on") || lastBtn;
+  const rig = btn?.closest(".rig");
+  if (!rig) { console.warn("fugue:", msg); return; }
+  let el = rig.querySelector(".err");
+  if (!el) { el = document.createElement("pre"); el.className = "err"; el.setAttribute("role", "alert"); rig.appendChild(el); }
+  el.textContent = msg;
+}
+let lastBtn = null;
+
+function stopAll() {
+  latest = null; // an engine that still loads is let go when it is there (engineRun)
+  return quiet();
+}
+
+async function quiet() {
   if (current) { current.stop(); current = null; }
   engineStep = null;
   document.querySelectorAll("button.play.on").forEach(btnOff);
   await core.suspend();
 }
 
-// Start the engine on first use (a user gesture), else hot-swap, then run.
-async function engineRun(src) {
-  if (!core.started) await core.start(src);
-  else core.hotSwap(src);
+// Start the engine for `press` (a user gesture) and play what `build` gives. False if
+// something else was pressed while it loaded. A start that is under way is joined, and it has
+// the source of an earlier press; a control may also have changed this one's since.
+async function engineRun(press, build) {
+  const { src, ready } = build();
+  if (!core.started && !core.starting) { startedWith = src; readyCb = ready; }
+  await core.start(src);
+  if (latest !== press) {
+    if (!latest) await core.stop();
+    return false;
+  }
+  const now = build();
+  if (now.src !== startedWith) {
+    core.setMasterGain(0); // the other source is not heard
+    readyCb = () => { core.setMasterGain(1); now.ready?.(); };
+    core.load(startedWith = now.src);
+  }
   await core.resume();
+  return latest === press;
 }
 
-// Engine-driven step cursor. Same constructor signature as the old Clock so
-// lessons only need `step: new EngineStep(...)` instead of `clock: new Clock(...)`.
-// `tick(t)` is called by the onMeter callback with AudioContext.currentTime (seconds);
-// no setInterval — no drift, no background-tab throttle.
+// Engine-driven step cursor: `perCycle` steps to the bar, `steps` before it
+// comes round. `tick(cycle)` takes the engine's own playhead, in cycles.
 class EngineStep {
-  constructor(steps, stepMs, onStep) { this.steps = steps; this.ms = stepMs; this.onStep = onStep; this.t0 = null; this.last = -1; this.active = false; }
-  start() { this.active = true; this.t0 = null; this.last = -1; }
-  tick(t) {
+  constructor(steps, perCycle, onStep) { this.steps = steps; this.perCycle = perCycle; this.onStep = onStep; this.last = -1; this.active = false; }
+  start() { this.active = true; this.last = -1; }
+  tick(cycle) {
     if (!this.active) return;
-    if (this.t0 === null) { this.t0 = t; this.last = 0; this.onStep(0); return; }
-    const s = Math.floor((t - this.t0) * 1000 / this.ms) % this.steps;
+    const s = Math.floor(cycle * this.perCycle) % this.steps;
     if (s !== this.last) { this.last = s; this.onStep(s); }
   }
-  stop() { this.active = false; this.t0 = null; this.onStep(-1); }
+  stop() { this.active = false; this.onStep(-1); }
 }
 
-// Wire a play/stop button. `build()` returns { src, step }.
+// Wire a play/stop button. `build()` returns { src, step } and, if it has something to do
+// once the engine is built, `ready`.
 function wirePlay(btn, build) {
-  let busy = false;
   btn.addEventListener("click", async () => {
     if (btn.classList.contains("on")) { await stopAll(); return; }
-    if (busy) return;
-    busy = true;
-    await stopAll();
-    await core.teardown();  // fresh engine per lesson — transport resets to 0, cursor stays in sync
-    const { src, step } = build();
+    const press = latest = {};
+    lastBtn = btn;
+    btn.closest(".rig")?.querySelector(".err")?.remove();
+    await quiet();
+    if (latest !== press) return;
+    await core.stop();  // a fresh engine per lesson: the transport starts at 0, in step with the cursor
+    if (latest !== press) return;
+    const { step } = build();
     engineStep = step;
     btnOn(btn);
     try {
-      await engineRun(src);
-    } catch (_) {
-      engineStep = null;
-      btnOff(btn);
-      busy = false;
+      if (!await engineRun(press, build)) return;
+    } catch (err) {
+      if (latest !== press) return;
+      showError(err.message || err);
+      await stopAll();
       return;
     }
     step.start();
     current = { stop() { step.stop(); engineStep = null; btnOff(btn); } };
-    busy = false;
   });
 }
 
@@ -490,8 +526,8 @@ function liveSwap(btn, srcFn) {
 // PARAM live edit (a knob drag): push the value straight to the running
 // engine via set_param — no re-compile, no re-eval, so the sound morphs
 // continuously with zero audio cut, exactly like the playground's in-editor
-// @param knobs. `engine` is the namespaced name the compiler assigns
-// (`<process>_<param>`, or the bare binding for a top-level param); `value`
+// @param knobs. `engine` is the knob's address
+// (`process.knob`); `value`
 // is already SI (Hz / seconds), so a ms knob passes `ms * 0.001`.
 function liveParam(btn, engine, value) {
   if (btn.classList.contains("on")) core.setParam(engine, value);
@@ -508,13 +544,23 @@ function addKnob(wrap, { name, param, min, max, log, fmt, get, set }) {
     + '<div class="kval"></div>';
   const dial = el.querySelector(".dial"), val = el.querySelector(".kval");
   const norm = () => log ? Math.log(get() / min) / Math.log(max / min) : (get() - min) / (max - min);
-  function paint() { dial.style.setProperty("--rot", (-135 + norm() * 270) + "deg"); val.textContent = fmt(get()); }
+  function paint() { dial.style.setProperty("--rot", (-135 + norm() * 270) + "deg"); val.textContent = fmt(get()); dial.setAttribute("aria-valuetext", fmt(get())); }
   function setN(n) { n = Math.max(0, Math.min(1, n)); set(log ? min * Math.pow(max / min, n) : min + n * (max - min)); paint(); }
   paint();
   let drag = false, sy = 0, sn = 0;
+  dial.tabIndex = 0;
+  dial.setAttribute("role", "slider");
+  dial.setAttribute("aria-label", name);
   dial.addEventListener("pointerdown", e => { drag = true; sy = e.clientY; sn = norm(); dial.setPointerCapture(e.pointerId); });
   dial.addEventListener("pointermove", e => { if (!drag) return; setN(sn + (sy - e.clientY) / 180); });
   dial.addEventListener("pointerup", () => drag = false);
+  dial.addEventListener("pointercancel", () => drag = false);
+  dial.addEventListener("keydown", e => {
+    const step = e.key === "ArrowUp" || e.key === "ArrowRight" ? 0.02 : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -0.02 : 0;
+    if (!step) return;
+    e.preventDefault();
+    setN(norm() + step);
+  });
   wrap.appendChild(el); return { paint };
 }
 
@@ -525,15 +571,17 @@ function hl(line) {
   let cmt = ""; const ci = line.indexOf("//"); if (ci >= 0) { cmt = line.slice(ci); line = line.slice(0, ci); }
   let out = esc(line);
   out = out.replace(/(-&gt;|\|&gt;)/g, '<span class="op">$1</span>');
-  out = out.replace(/\b(process|param\.log|param\.lin|voicing|scale|octave|every|rev|jux|palindrome|degrade_by|degrade|fast|slow|iter|tempo|voices)\b/g, '<span class="kw">$1</span>');
+  out = out.replace(/\b(process|param\.log|param\.lin|voicing|scale|octave|every|rev|off|palindrome|degrade_by|degrade|fast|slow|iter|tempo|voices)\b/g, '<span class="kw">$1</span>');
   out = out.replace(/\b(\d+\.?\d*)(Hz|kHz|ms|s|bpm)?\b/g, (m, n, u) => '<span class="num">' + n + (u || "") + "</span>");
   out = out.replace(/\x00([A-Z])\x00/g, (m, ch) => '<span class="str">' + esc(strs[ch.charCodeAt(0) - 65]) + "</span>");
   if (cmt) out += '<span class="cmt">' + esc(cmt) + "</span>";
-  return out;
+  // `<~`, `~>` and `<-` are not arrows in fugue: the second character stands alone.
+  return out.replace(/(?<=&lt;)[~-]|(?<=~)&gt;/g, '<span class="no-liga">$&</span>');
 }
 function renderCode(el, src) { el.innerHTML = src.trimEnd().split("\n").map(hl).join("\n"); }
 
 const mini = (arr) => arr.map(x => x ? (x === 1 ? "1" : x) : "~").join(" ");
+const mask = (arr) => arr.map(x => x ? "1" : "0").join(" "); // on and off by the bar
 
 /* ════════════════════ LESSON 1 — beats ════════════════════ */
 (function () {
@@ -550,8 +598,9 @@ const mini = (arr) => arr.map(x => x ? (x === 1 ? "1" : x) : "~").join(" ");
     const cells = document.createElement("div"); cells.className = "cells"; cells.style.setProperty("--n", N);
     r.cells = [];
     for (let i = 0; i < N; i++) {
-      const c = document.createElement("div"); c.className = "cell" + (i % 2 === 0 ? " beat" : "") + (r.pat[i] ? " on" : "");
-      c.addEventListener("click", () => { r.pat[i] ^= 1; c.classList.toggle("on", !!r.pat[i]); draw(); liveSwap(btn, source); });
+      const c = document.createElement("button"); c.type = "button"; c.className = "cell" + (i % 2 === 0 ? " beat" : "") + (r.pat[i] ? " on" : "");
+      c.setAttribute("aria-label", `${r.name} step ${i + 1}`); c.setAttribute("aria-pressed", String(!!r.pat[i]));
+      c.addEventListener("click", () => { r.pat[i] ^= 1; c.classList.toggle("on", !!r.pat[i]); c.setAttribute("aria-pressed", String(!!r.pat[i])); draw(); liveSwap(btn, source); });
       cells.appendChild(c); r.cells.push(c);
     }
     row.appendChild(cells); wrap.appendChild(row);
@@ -559,25 +608,25 @@ const mini = (arr) => arr.map(x => x ? (x === 1 ? "1" : x) : "~").join(" ");
   const HEAD =
 `tempo = 120bpm
 
-process kick(trig)  { out = kick(48Hz, 105Hz, 160ms, 2.4, trig) * adsr(0.1ms, 250ms, 0.05, 300ms, trig) * 0.6 }
-process snare(trig) {
+process kick = drums.kick { freq = 50Hz; punch = 0.2; decay = 100ms; drive = 4; level = 0.2 }
+process snare(gate, trig) {
     cut = param.log(800Hz, 3kHz) 1.8kHz |> smooth(15ms)
-    out = (noise(7) |> bpf(cut, 1.1)) * adsr(1ms, 140ms, 0.0, 12ms, trig) * 0.24
+    out = (noise(7) |> bpf(cut, 1.1)) * adsr(1ms, 140ms, 0.0, 12ms, gate, trig) * 0.24
 }
-process hat(trig) {
+process hat(gate, trig) {
     tone = param.log(6kHz, 13kHz) 9kHz |> smooth(8ms)
-    out  = (noise(13) |> bpf(tone, 0.6)) * adsr(1ms, 60ms, 0.0, 5ms, trig) * 0.13
+    out  = (noise(13) |> bpf(tone, 0.6)) * adsr(1ms, 60ms, 0.0, 5ms, gate, trig) * 0.13
 }
 `;
   const source = () => HEAD + "\n" +
-    `"${mini(rows[0].pat)}" -> kick\n` +
-    `"${mini(rows[1].pat)}" -> hat\n` +
-    `"${mini(rows[2].pat)}" -> snare\n`;
+    `"${mini(rows[0].pat)}" -> kick  -> out\n` +
+    `"${mini(rows[1].pat)}" -> hat   -> out\n` +
+    `"${mini(rows[2].pat)}" -> snare -> out\n`;
   function draw() { renderCode(code, source()); }
   draw();
   wirePlay(btn, () => ({
     src: source(),
-    step: new EngineStep(N, CYCLE(120) / N, (i) => rows.forEach(r => r.cells.forEach((c, j) => {
+    step: new EngineStep(N, N, (i) => rows.forEach(r => r.cells.forEach((c, j) => {
       c.classList.toggle("cursor", j === i);
       if (j === i && r.pat[i]) { c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); }
     }))),
@@ -590,13 +639,13 @@ process hat(trig) {
   const RIFF = ["c3", null, "eb3", null, "g3", "c3", null, "bb2"];
   const P = { cutoff: 1100, res: 6, attack: 6, decay: 140 };  // Hz, q, ms, ms
   // `param` = the binding the knob writes in the code below; `engine` = the
-  // namespaced set_param name (process `tone` → `tone_<binding>`); `si` scales
-  // the knob's display units to engine SI (ms → s) for the live set_param.
+  // knob's address (`tone.<binding>`); `si` scales the knob's display units to
+  // engine SI (ms → s) for the live set_param.
   const defs = [
-    { k: "cutoff", name: "cutoff", param: "cut", engine: "tone_cut", si: 1,     min: 200, max: 6000, log: true, fmt: v => Math.round(v) + "Hz" },
-    { k: "res",    name: "reso",   param: "res", engine: "tone_res", si: 1,     min: 0.5, max: 18,   fmt: v => v.toFixed(1) },
-    { k: "attack", name: "attack", param: "atk", engine: "tone_atk", si: 0.001, min: 2,   max: 250,  fmt: v => Math.round(v) + "ms" },
-    { k: "decay",  name: "decay",  param: "dec", engine: "tone_dec", si: 0.001, min: 40,  max: 600,  fmt: v => Math.round(v) + "ms" },
+    { k: "cutoff", name: "cutoff", param: "cut", engine: "tone.cut", si: 1,     min: 200, max: 6000, log: true, fmt: v => Math.round(v) + "Hz" },
+    { k: "res",    name: "reso",   param: "res", engine: "tone.res", si: 1,     min: 0.5, max: 18,   fmt: v => v.toFixed(1) },
+    { k: "attack", name: "attack", param: "atk", engine: "tone.atk", si: 0.001, min: 2,   max: 250,  fmt: v => Math.round(v) + "ms" },
+    { k: "decay",  name: "decay",  param: "dec", engine: "tone.dec", si: 0.001, min: 40,  max: 600,  fmt: v => Math.round(v) + "ms" },
   ];
   const btn = document.getElementById("p2"), code = document.getElementById("c2");
   const kwrap = document.getElementById("k2");
@@ -607,30 +656,34 @@ process hat(trig) {
   const cells = []; const g = document.getElementById("g2");
   for (let i = 0; i < N; i++) {
     const isNull = RIFF[i] === null;
-    const c = document.createElement("div"); c.className = "cell" + (i % 2 ? "" : " beat") + (gate[i] && !isNull ? " on" : ""); c.style.setProperty("--rowc", "var(--teal)");
-    if (isNull) { c.style.cursor = "default"; c.style.opacity = "0.35"; }
-    else c.addEventListener("click", () => { gate[i] ^= 1; c.classList.toggle("on", !!gate[i]); draw(); liveSwap(btn, source); });
+    const c = document.createElement("button"); c.type = "button"; c.className = "cell" + (i % 2 ? "" : " beat") + (gate[i] && !isNull ? " on" : ""); c.style.setProperty("--rowc", "var(--teal)");
+    c.setAttribute("aria-label", `step ${i + 1}`);
+    if (isNull) { c.disabled = true; c.style.cursor = "default"; c.style.opacity = "0.35"; }
+    else {
+      c.setAttribute("aria-pressed", String(!!gate[i]));
+      c.addEventListener("click", () => { gate[i] ^= 1; c.classList.toggle("on", !!gate[i]); c.setAttribute("aria-pressed", String(!!gate[i])); draw(); liveSwap(btn, source); });
+    }
     g.appendChild(c); cells.push(c);
   }
   const pat = () => RIFF.map((n, i) => (gate[i] && n) ? n : "~").join(" ");
   const source = () =>
 `tempo = 112bpm
 
-process tone(note, trig) {
+process tone(note, gate, trig) {
     cut = param.log(200Hz, 6kHz) ${Math.round(P.cutoff)}Hz
-    res = param.lin(0.5, 18) ${P.res.toFixed(1)}
-    atk = param.lin(2ms, 250ms) ${Math.round(P.attack)}ms
+    res = param.lin(0.5, 18)     ${P.res.toFixed(1)}
+    atk = param.lin(2ms, 250ms)  ${Math.round(P.attack)}ms
     dec = param.lin(40ms, 600ms) ${Math.round(P.decay)}ms
-    out = (saw(note) |> lpf(cut, res)) * adsr(atk, dec, 0.2, 180ms, trig) * 0.28
+    out = (saw(note) |> lpf(cut, res)) * adsr(atk, dec, 0.2, 180ms, gate, trig) * 0.28
 }
 
-"${pat()}" -> tone
+"${pat()}" -> tone -> out
 `;
   function draw() { renderCode(code, source()); }
   draw();
   wirePlay(btn, () => ({
     src: source(),
-    step: new EngineStep(N, CYCLE(112) / N, (i) => cells.forEach((c, j) => {
+    step: new EngineStep(N, N, (i) => cells.forEach((c, j) => {
       c.classList.toggle("cursor", j === i);
       if (j === i && gate[j] && RIFF[j] !== null) { c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); }
     })),
@@ -646,7 +699,7 @@ process tone(note, trig) {
   const g = document.getElementById("g3"), steps = [];
   const disp = n => n ? n.toUpperCase() : "~";
   for (let i = 0; i < N; i++) {
-    const s = document.createElement("div"); s.className = "nstep" + (seq[i] ? " set" : ""); s.textContent = disp(seq[i]);
+    const s = document.createElement("button"); s.type = "button"; s.className = "nstep" + (seq[i] ? " set" : ""); s.textContent = disp(seq[i]);
     s.addEventListener("click", () => {
       let idx = SCALE.indexOf(seq[i]); idx = (idx + 1) % SCALE.length; seq[i] = SCALE[idx];
       s.textContent = disp(seq[i]); s.classList.toggle("set", !!seq[i]); draw(); liveSwap(btn, source);
@@ -657,17 +710,17 @@ process tone(note, trig) {
   const source = () =>
 `tempo = 108bpm
 
-process bass(note, trig) {
-    out = (saw(note) |> ladder(900Hz, 0.5) |> tanh(1.8)) * ar(6ms, 160ms, trig) * 0.5
+process bass(note, gate) {
+    out = (saw(note) |> ladder(900Hz, 0.5) |> tanh(1.8)) * ar(6ms, 160ms, gate) * 0.5
 }
 
-"${pat()}" -> bass
+"${pat()}" -> bass -> out
 `;
   function draw() { renderCode(code, source()); }
   draw();
   wirePlay(btn, () => ({
     src: source(),
-    step: new EngineStep(N, CYCLE(108) / N, (i) => steps.forEach((s, j) => s.classList.toggle("cursor", j === i))),
+    step: new EngineStep(N, N, (i) => steps.forEach((s, j) => s.classList.toggle("cursor", j === i))),
   }));
 })();
 
@@ -679,7 +732,7 @@ process bass(note, trig) {
   [0, 1].forEach(slot => {
     const wrap = document.getElementById("ch" + slot);
     BANK.forEach(name => {
-      const c = document.createElement("div"); c.className = "chip" + (sel[slot] === name ? " sel" : ""); c.textContent = name;
+      const c = document.createElement("button"); c.type = "button"; c.className = "chip" + (sel[slot] === name ? " sel" : ""); c.textContent = name;
       c.addEventListener("click", () => {
         sel[slot] = name; wrap.querySelectorAll(".chip").forEach(x => x.classList.toggle("sel", x.textContent === name));
         draw(); liveSwap(btn, source);
@@ -692,17 +745,17 @@ process bass(note, trig) {
   const source = () =>
 `tempo = 104bpm
 
-process keys(note, trig) voices 6 {
-    out = (saw(note) |> ladder(2.2kHz, 0.4)) * adsr(20ms, 500ms, 0.5, 500ms, trig) * 0.12
+process keys(note, gate, trig) voices 6 {
+    out = (saw(note) |> ladder(2.2kHz, 0.4)) * adsr(20ms, 500ms, 0.5, 500ms, gate, trig) * 0.12
 }
 
-"<${sel[0]} ${sel[1]}>" |> voicing -> keys
+"<${sel[0]} ${sel[1]}>" |> voicing -> keys -> out
 `;
   function draw() { renderCode(code, source()); }
   draw();
   wirePlay(btn, () => ({
     src: source(),
-    step: new EngineStep(2, CYCLE(104), (i) => cells.forEach((c, j) => {
+    step: new EngineStep(2, 1, (i) => cells.forEach((c, j) => {
       c.classList.toggle("cursor", j === i);
       if (j === i) { c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); }
     })),
@@ -715,12 +768,12 @@ process keys(note, trig) voices 6 {
   const SCALE = [null, "a3", "c4", "d4", "e4", "g4", "a4", "c5", "e5"];
   const seq = ["a4", null, "c5", "e4", null, "g4", "d4", null];
   let tf = "";
-  const TFC = { none: "", rev: " |> rev", jux: " |> jux(rev)", every4: " |> every(4, rev)" };
+  const TFC = { none: "", rev: " |> rev", off: " |> off(0, rev)", every4: " |> every(4, rev)" };
   const btn = document.getElementById("p5"), code = document.getElementById("c5");
   const disp = n => n ? n.toUpperCase() : "~";
   const g = document.getElementById("g5"), steps = [];
   for (let i = 0; i < N; i++) {
-    const s = document.createElement("div"); s.className = "nstep" + (seq[i] ? " set" : ""); s.textContent = disp(seq[i]);
+    const s = document.createElement("button"); s.type = "button"; s.className = "nstep" + (seq[i] ? " set" : ""); s.textContent = disp(seq[i]);
     s.addEventListener("click", () => {
       let idx = SCALE.indexOf(seq[i]); idx = (idx + 1) % SCALE.length; seq[i] = SCALE[idx];
       s.textContent = disp(seq[i]); s.classList.toggle("set", !!seq[i]); draw(); liveSwap(btn, source);
@@ -728,8 +781,8 @@ process keys(note, trig) voices 6 {
     g.appendChild(s); steps.push(s);
   }
   const tw = document.getElementById("tf5");
-  [["none", "none"], ["rev", "rev"], ["jux(rev)", "jux"], ["every(4, rev)", "every4"]].forEach(([lab, val]) => {
-    const c = document.createElement("div"); c.className = "chip" + (val === "none" ? " sel" : ""); c.textContent = lab;
+  [["none", "none"], ["rev", "rev"], ["off(0, rev)", "off"], ["every(4, rev)", "every4"]].forEach(([lab, val]) => {
+    const c = document.createElement("button"); c.type = "button"; c.className = "chip" + (val === "none" ? " sel" : ""); c.textContent = lab;
     c.addEventListener("click", () => { tf = TFC[val]; tw.querySelectorAll(".chip").forEach(x => x.classList.remove("sel")); c.classList.add("sel"); draw(); liveSwap(btn, source); });
     tw.appendChild(c);
   });
@@ -737,17 +790,17 @@ process keys(note, trig) voices 6 {
   const source = () =>
 `tempo = 112bpm
 
-process lead(note, trig) {
-    out = (saw(note) |> ladder(2.6kHz, 0.3)) * adsr(4ms, 100ms, 0.2, 160ms, trig) * 0.32
+process lead(note, gate, trig) {
+    out = (saw(note) |> ladder(2.6kHz, 0.3)) * adsr(4ms, 100ms, 0.2, 160ms, gate, trig) * 0.32
 }
 
-"${pat()}"${tf} -> lead
+"${pat()}"${tf} -> lead -> out
 `;
   function draw() { renderCode(code, source()); }
   draw();
   wirePlay(btn, () => ({
     src: source(),
-    step: new EngineStep(N, CYCLE(112) / N, (i) => steps.forEach((s, j) => s.classList.toggle("cursor", j === i))),
+    step: new EngineStep(N, N, (i) => steps.forEach((s, j) => s.classList.toggle("cursor", j === i))),
   }));
 })();
 
@@ -760,41 +813,47 @@ process lead(note, trig) {
   const btn = document.getElementById("p6"), code = document.getElementById("c6");
   const g = document.getElementById("g6"), cells = [];
   for (let i = 0; i < N; i++) {
-    const c = document.createElement("div"); c.className = "cell" + (i % 2 ? "" : " beat") + (kickPat[i] ? " on" : ""); c.style.setProperty("--rowc", "var(--ember)");
-    c.addEventListener("click", () => { kickPat[i] ^= 1; c.classList.toggle("on", !!kickPat[i]); draw(); liveSwap(btn, source); });
+    const c = document.createElement("button"); c.type = "button"; c.className = "cell" + (i % 2 ? "" : " beat") + (kickPat[i] ? " on" : ""); c.style.setProperty("--rowc", "var(--ember)");
+    c.setAttribute("aria-label", `kick step ${i + 1}`); c.setAttribute("aria-pressed", String(!!kickPat[i]));
+    c.addEventListener("click", () => { kickPat[i] ^= 1; c.classList.toggle("on", !!kickPat[i]); c.setAttribute("aria-pressed", String(!!kickPat[i])); draw(); liveSwap(btn, source); });
     g.appendChild(c); cells.push(c);
   }
   const kw = document.getElementById("k6");
   // rate + depth are params of the `pad` process (the LFO breathes the cutoff
-  // from inside the voice), so their set_param names are `pad_<binding>`. Both
+  // from inside the voice), so their addresses are `pad.<binding>`. Both
   // are Hz, so si = 1.
-  addKnob(kw, { name: "lfo rate", param: "rate", min: 0.03, max: 3, log: true, fmt: v => v.toFixed(2) + "Hz", get: () => P.rate, set: v => { P.rate = v; draw(); liveParam(btn, "pad_rate", v); } });
-  addKnob(kw, { name: "depth", param: "depth", min: 50, max: 1200, log: true, fmt: v => Math.round(v) + "Hz", get: () => P.depth, set: v => { P.depth = v; draw(); liveParam(btn, "pad_depth", v); } });
-  const scw = document.getElementById("sc6"); const chip = document.createElement("div"); chip.className = "chip sel"; chip.textContent = "sidechain: on";
+  addKnob(kw, { name: "lfo rate", param: "rate", min: 0.03, max: 3, log: true, fmt: v => v.toFixed(2) + "Hz", get: () => P.rate, set: v => { P.rate = v; draw(); liveParam(btn, "pad.rate", v); } });
+  addKnob(kw, { name: "depth", param: "depth", min: 50, max: 1200, log: true, fmt: v => Math.round(v) + "Hz", get: () => P.depth, set: v => { P.depth = v; draw(); liveParam(btn, "pad.depth", v); } });
+  const scw = document.getElementById("sc6"); const chip = document.createElement("button"); chip.type = "button"; chip.className = "chip sel"; chip.textContent = "sidechain: on";
   chip.addEventListener("click", () => { sc = !sc; chip.classList.toggle("sel", sc); chip.textContent = "sidechain: " + (sc ? "on" : "off"); draw(); liveSwap(btn, source); });
   scw.appendChild(chip);
   const source = () =>
 `tempo = 120bpm
 
-process kick(trig) { out = kick(48Hz, 105Hz, 160ms, 2.4, trig) * adsr(0.1ms, 250ms, 0.05, 300ms, trig) * 0.6 }
+process kick = drums.kick { freq = 50Hz; punch = 0.2; decay = 100ms; drive = 4; level = 0.2 }
 
-process pad(note, trig, duck: audio) {
+process pad(note, gate, trig, duck: audio) {
     rate  = param.log(0.03Hz, 3Hz)  ${P.rate.toFixed(2)}Hz
     depth = param.log(50Hz, 1200Hz) ${Math.round(P.depth)}Hz
-    cut   = 800Hz + lfo(rate) * depth
+    cut   = 800Hz + sine(rate) * depth
     body  = (saw(note) + saw(note * 1.5)) |> ladder(cut, 0.4)
-    out   = body * adsr(200ms, 400ms, 0.8, 800ms, trig) * (1.0 - 0.82 * env_follow(duck, 18ms)) * 0.12
+    out   = body
+        * adsr(200ms, 400ms, 0.8, 800ms, gate, trig)
+        * (1.0 - ${sc ? "0.82" : "0.0"} * env_follow(duck, 18ms))
+        * 0.12
 }
 
-"<Bbm9>" |> voicing        -> pad
-"${mini(kickPat)}" -> kick
-${sc ? "kick                       -> pad.duck   // sidechain" : "// (sidechain off)"}
+"<Bbm9>" |> voicing -> pad
+"${mini(kickPat)}"   -> kick
+kick                -> pad.duck  // sidechain
+
+pad -> out
 `;
   function draw() { renderCode(code, source()); }
   draw();
   wirePlay(btn, () => ({
     src: source(),
-    step: new EngineStep(N, CYCLE(120) / N, (i) => cells.forEach((c, j) => {
+    step: new EngineStep(N, N, (i) => cells.forEach((c, j) => {
       c.classList.toggle("cursor", j === i);
       if (j === i && kickPat[j]) { c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); }
     })),
@@ -817,8 +876,9 @@ ${sc ? "kick                       -> pad.duck   // sidechain" : "// (sidechain 
     row.innerHTML = '<div class="label"><span class="sw"></span>' + v.n + "</div>";
     const cells = document.createElement("div"); cells.className = "cells"; cells.style.setProperty("--n", BARS); v.cells = [];
     for (let b = 0; b < BARS; b++) {
-      const c = document.createElement("div"); c.className = "cell" + (v.mask[b] ? " on" : "");
-      c.addEventListener("click", () => { v.mask[b] ^= 1; c.classList.toggle("on", !!v.mask[b]); draw(); liveSwap(btn, source); });
+      const c = document.createElement("button"); c.type = "button"; c.className = "cell" + (v.mask[b] ? " on" : "");
+      c.setAttribute("aria-label", `${v.n} bar ${b + 1}`); c.setAttribute("aria-pressed", String(!!v.mask[b]));
+      c.addEventListener("click", () => { v.mask[b] ^= 1; c.classList.toggle("on", !!v.mask[b]); c.setAttribute("aria-pressed", String(!!v.mask[b])); draw(); liveSwap(btn, source); });
       cells.appendChild(c); v.cells.push(c);
     }
     row.appendChild(cells); wrap.appendChild(row);
@@ -826,35 +886,39 @@ ${sc ? "kick                       -> pad.duck   // sidechain" : "// (sidechain 
   const source = () =>
 `tempo = 124bpm
 
-process kick(trig)  { out = kick(48Hz, 105Hz, 160ms, 2.4, trig) * adsr(0.1ms, 250ms, 0.05, 300ms, trig) * 0.6 }
-process hat(trig) {
+process kick = drums.kick { freq = 50Hz; punch = 0.2; decay = 100ms; drive = 4; level = 0.2 }
+process hat(gate, trig) {
     tone = param.log(6kHz, 13kHz) 9kHz |> smooth(8ms)
-    out  = (noise(13) |> bpf(tone, 0.6)) * adsr(1ms, 60ms, 0.0, 5ms, trig) * 0.13
+    out  = (noise(13) |> bpf(tone, 0.6)) * adsr(1ms, 60ms, 0.0, 5ms, gate, trig) * 0.13
 }
-process bass(note, trig) { out = (saw(note) |> ladder(780Hz, 0.5) |> tanh(1.6)) * ar(6ms, 180ms, trig) * 0.28 }
-process keys(note, trig) voices 6 { out = (saw(note) |> ladder(1.9kHz, 0.4)) * adsr(20ms, 600ms, 0.5, 700ms, trig) * 0.085 }
+process bass(note, gate) {
+    out = (saw(note) |> ladder(780Hz, 0.5) |> tanh(1.6)) * ar(6ms, 180ms, gate) * 0.28
+}
+process keys(note, gate, trig) voices 6 {
+    out = (saw(note) |> ladder(1.9kHz, 0.4)) * adsr(20ms, 600ms, 0.5, 700ms, gate, trig) * 0.085
+}
 
 "1 ~ ~ ~ 1 ~ ~ ~"         -> kick
 "~ ~ 1 ~ ~ ~ 1 1"         -> hat
 "bb1 ~ bb1 f1 ~ ab1 f1 ~" -> bass
 "<Bbm9 Fm9>" |> voicing   -> keys
 
-kick * "<${mini(Vs[0].mask)}>" -> out
-hat  * "<${mini(Vs[1].mask)}>" -> out
-bass * "<${mini(Vs[2].mask)}>" -> out
-keys * "<${mini(Vs[3].mask)}>" -> out
+kick * "<${mask(Vs[0].mask)}>" -> out
+hat  * "<${mask(Vs[1].mask)}>" -> out
+bass * "<${mask(Vs[2].mask)}>" -> out
+keys * "<${mask(Vs[3].mask)}>" -> out
 `;
   function draw() { renderCode(code, source()); }
   draw();
   wirePlay(btn, () => ({
     src: source(),
-    step: new EngineStep(BARS, CYCLE(124), (bar) => Vs.forEach(v => v.cells.forEach((c, b) => c.classList.toggle("cursor", b === bar)))),
+    step: new EngineStep(BARS, 1, (bar) => Vs.forEach(v => v.cells.forEach((c, b) => c.classList.toggle("cursor", b === bar)))),
   }));
 })();
 
 /* ════════════════════ LESSON 8 — the whole piece ════════════════════ */
 (function () {
-  const STEPS = 8, BPM = 114;  // matches slipstream.fugue: tempo=114bpm, 8-step patterns
+  const STEPS = 8;  // matches slipstream.fugue: tempo=114bpm, 8-step patterns
   const btn = document.getElementById("p8"), code = document.getElementById("c8");
   const mw = document.getElementById("mute8");
   const g = document.getElementById("g8"), cells = [];
@@ -864,9 +928,10 @@ keys * "<${mini(Vs[3].mask)}>" -> out
   const PALETTE = ["var(--ember)", "var(--teal)", "var(--violet)", "var(--rose)", "var(--gold)"];
   function buildChips() {
     mw.innerHTML = "";
-    const names = [...src.matchAll(/process\s+(\w+)\s*\(/g)].map(m => m[1]);
+    // A process of its own, `process hat(gate)`, or one of the library, `process kick = drums.kick`.
+    const names = [...src.matchAll(/^process\s+(\w+)/gm)].map(m => m[1]);
     names.forEach((name, i) => {
-      const c = document.createElement("div"); c.className = "chip sel"; c.textContent = name;
+      const c = document.createElement("button"); c.type = "button"; c.className = "chip sel"; c.textContent = name;
       c.style.setProperty("--chip-col", PALETTE[i % PALETTE.length]);
       c.addEventListener("click", () => { muted[name] = !muted[name]; c.classList.toggle("sel", !muted[name]); core.muteVoice(name, !!muted[name]); });
       mw.appendChild(c);
@@ -876,15 +941,11 @@ keys * "<${mini(Vs[3].mask)}>" -> out
     .then(t => { src = t; renderCode(code, src); buildChips(); if (btn.classList.contains("on")) core.hotSwap(src); })
     .catch(() => {});
   renderCode(code, src);
-  wirePlay(btn, () => {
-    readyCb = () => {
-      Object.entries(muted).forEach(([n, m]) => { if (m) core.muteVoice(n, true); });
-    };
-    return {
-      src,
-      step: new EngineStep(STEPS, CYCLE(BPM) / STEPS, (i) => cells.forEach((c, j) => c.classList.toggle("cursor", j === i))),
-    };
-  });
+  wirePlay(btn, () => ({
+    src,
+    step: new EngineStep(STEPS, STEPS, (i) => cells.forEach((c, j) => c.classList.toggle("cursor", j === i))),
+    ready: () => Object.entries(muted).forEach(([n, m]) => { if (m) core.muteVoice(n, true); }),
+  }));
 })();
 
 /* ════════════════════ modal chrome — nav pips + close ════════════════════ */
@@ -895,7 +956,7 @@ keys * "<${mini(Vs[3].mask)}>" -> out
   const pips = {};
   const setActive = (i) => { for (const k in pips) pips[k].classList.toggle("on", +k === i); };
   for (let i = 1; i <= 8; i++) {
-    const p = document.createElement("div"); p.className = "pip" + (i === 1 ? " on" : ""); p.textContent = String(i).padStart(2, "0");
+    const p = document.createElement("button"); p.type = "button"; p.className = "pip" + (i === 1 ? " on" : ""); p.textContent = String(i).padStart(2, "0"); p.setAttribute("aria-label", `lesson ${i}`);
     p.addEventListener("click", () => {
       const sec = document.querySelector('.lesson[data-lesson="' + i + '"]');
       setActive(i);  // immediate feedback; the observer keeps it honest as the scroll settles
@@ -930,8 +991,8 @@ window.addEventListener("message", (e) => {
   else if (e.data.type === "fugue-theme") window.__fugueTheme(e.data.theme, e.data.accent);
 });
 </script>
-<!-- Analytics: GoatCounter — see ../index.html. Counts learn-page visits. -->
+<!-- The visit counter: see ../index.html. The footer tells of it. -->
 <script data-goatcounter="https://fuguefm.goatcounter.com/count"
-        async src="//gc.zgo.at/count.js"></script>
+        async src="../vendor/goatcounter-count.js"></script>
 </body>
 </html>

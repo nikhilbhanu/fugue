@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>fugue.fm — live-coded DSP with patterns</title>
+  <title>fugue.fm — Sound and score in one language</title>
   <meta
     name="description"
-    content="Live-coded DSP with patterns — runs in your browser and plays a song while you edit it."
+    content="Sound and score in one language. It keeps playing while you change it."
   />
   <link rel="canonical" href="https://fugue.fm/" />
   <meta name="theme-color" content="#ece6d4" />
@@ -17,8 +17,8 @@
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ece6d4'/%3E%3Ctext x='6' y='25' font-family='Georgia,serif' font-style='italic' font-weight='700' font-size='26' fill='%23141414'%3Ef%3C/text%3E%3Ccircle cx='22' cy='22' r='3' fill='%23ff551d'/%3E%3C/svg%3E"
   />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="fugue.fm — live-coded DSP with patterns" />
-  <meta property="og:description" content="Live-coded DSP with patterns — runs in your browser and plays a song while you edit it." />
+  <meta property="og:title" content="fugue.fm — Sound and score in one language" />
+  <meta property="og:description" content="Sound and score in one language. It keeps playing while you change it." />
   <meta property="og:url" content="https://fugue.fm/" />
   <meta property="og:image" content="https://fugue.fm/og.png" />
   <meta property="og:image:width" content="1200" />
@@ -26,27 +26,33 @@
   <meta property="og:image:alt" content="fugue.fm — saw(note) |> ladder(cut) |> piping into a waveform" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:image" content="https://fugue.fm/og.png" />
-  <meta name="twitter:title" content="fugue.fm — live-coded DSP with patterns" />
-  <meta name="twitter:description" content="Live-coded DSP with patterns — runs in your browser and plays a song while you edit it." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preconnect" href="https://esm.sh" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&family=Caveat:wght@400;500;600;700&display=swap"
-    rel="stylesheet"
-  />
+  <meta name="twitter:title" content="fugue.fm — Sound and score in one language" />
+  <meta name="twitter:description" content="Sound and score in one language. It keeps playing while you change it." />
+  <link rel="stylesheet" href="./vendor/fonts.css" />
   <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./reel.css" />
 </head>
 <body class="theme-light" data-mview="code">
+
+<!-- Boot splash — covers the page while the fonts, the wasm engine and the
+     song set load. In the initial HTML so it paints on the first frame;
+     main.js fills #boot-bar as each part lands and lifts the splash. -->
+<div class="boot-splash" id="boot-splash" role="status" aria-label="Loading fugue">
+  <div class="boot-inner">
+    <div class="boot-mark">fugue<span class="dot"></span><span class="tld">fm</span></div>
+    <div class="boot-track"><div class="boot-fill" id="boot-bar"></div></div>
+  </div>
+</div>
+
 <div class="page">
 
   <!-- ───────────────────────────── CHROME ───────────────────────────── -->
   <header class="chrome">
     <div class="brand">
-      <span class="wordmark" id="wordmark" title="About fugue">fugue<span class="dot"></span><span class="tld">fm</span><span class="about-cue" id="about-cue">about</span></span>
+      <span class="wordmark" id="wordmark" title="About fugue" role="button" tabindex="0">fugue<span class="dot"></span><span class="tld">fm</span><span class="about-cue" id="about-cue">about</span></span>
       <span class="plate">
         <button class="pill cold" id="version-pill" title="About fugue"><span class="pver" id="version-text">—</span></button>
-        <span>live-coded DSP with patterns</span>
+        <span>Sound and score in one language.</span>
       </span>
     </div>
     <div class="spacer"></div>
@@ -99,6 +105,10 @@
           </svg>
         </span>
       </button>
+      <!-- Shown while the open file routes `live`, the host's input. -->
+      <button class="tbtn plug" id="plug" hidden aria-pressed="false" aria-label="input"><span class="row"><span class="led"></span><span class="word">input</span></span><span class="cents" aria-hidden="true"><i></i></span></button>
+      <!-- What the tuner in that button reads, for a screen reader, once it holds still. -->
+      <span class="tuner-says" id="tuner-says" role="status"></span>
     </div>
     <div class="theme-toggle" title="Theme">
       <button class="on" id="theme-light" title="Light">
@@ -128,17 +138,10 @@
       <button class="accent-dot" data-color="#6ea800" style="background:#6ea800" title="lime"></button>
       <button class="accent-dot" data-color="#ff2a85" style="background:#ff2a85" title="hot pink"></button>
     </div>
-    <!-- Docs pair: Learn (guided primer) + Ref (lookup drawer). -->
+    <!-- The site menu (nav.js), then the reference
+         drawer's button. -->
+    <nav class="docs site-nav" id="site-nav" aria-label="Pages"></nav>
     <div class="docs">
-      <button class="cheat-btn" id="learn-btn" title="Learn — the Fugue primer">
-        <span class="glyph">
-          <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
-            <path d="M2 3.2 C2 2.6 2.5 2.3 3.2 2.4 L6.4 3 V12 L3.2 11.4 C2.5 11.3 2 11 2 10.4 Z" stroke="currentColor" stroke-width="1.1"/>
-            <path d="M12 3.2 C12 2.6 11.5 2.3 10.8 2.4 L7.6 3 V12 L10.8 11.4 C11.5 11.3 12 11 12 10.4 Z" stroke="currentColor" stroke-width="1.1"/>
-          </svg>
-        </span>
-        Learn
-      </button>
       <button class="cheat-btn" id="cheat-btn" title="Cheatsheet">
         <span class="glyph">
           <svg width="11" height="11" viewBox="0 0 11 11" fill="none">
@@ -158,7 +161,7 @@
       </span>
       Zen
     </button>
-    <!-- Mobile-only overflow menu (theme/accent/learn/ref/share). Hidden on
+    <!-- Mobile-only overflow menu: the controls that do not fit. Hidden on
          desktop — see the @media block in style.css. -->
     <button class="menu-btn" id="menu-btn" title="Menu" aria-label="Menu">
       <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
@@ -170,7 +173,10 @@
   </header>
 
   <!-- ───────────────────────────── TABS ───────────────────────────── -->
-  <div class="tabs" id="file-tabs"></div>
+  <div class="tabs-row">
+    <div class="tabs" id="file-tabs"></div>
+    <button class="browse-btn" id="browse-btn" title="Browse the songs and the library" aria-controls="browse" aria-expanded="false">browse</button>
+  </div>
 
   <!-- ───────────────────────────── MAIN ───────────────────────────── -->
   <main class="main">
@@ -180,7 +186,8 @@
         <div class="label">
           <span class="num">A</span>
           <span class="name">Editor</span>
-          <span class="meta" id="editor-meta">hot-swap on ⌘↵</span>
+          <button class="meta" id="update-btn" title="Play the text as it stands — ⌘↵, or Ctrl+Enter">hot-swap ⌘↵</button>
+          <button class="meta" id="format-btn" title="Format the code — Shift+Alt+F">format ⇧⌥F</button>
         </div>
         <!-- Mobile-only hot-swap trigger (⌘↵ has no touch equivalent). Hidden
              on desktop; shown in the @media block. -->
@@ -201,6 +208,7 @@
               <button class="boot-error-collapse" id="boot-error-collapse" title="collapse — re-open from the status bar" aria-label="collapse">×</button>
             </div>
             <div class="boot-error-msg" id="boot-error-msg">—</div>
+            <button class="boot-error-retry" id="boot-error-retry" type="button" hidden>restart audio</button>
           </div>
         </div>
       </div>
@@ -247,12 +255,13 @@
       </article>
 
       <!-- Cheatsheet drawer — overlays the panels column; non-modal (editor
-           stays live). Content fetched once from ./cheatsheet.html. -->
+           stays live). Content fetched once from ./cheatsheet.html; the copy
+           button copies ./llm.md, which build.sh writes. -->
       <aside class="cheat-drawer" id="cheat-drawer" hidden>
         <div class="cheat-head">
           <span class="cheat-title">Cheatsheet</span>
           <div class="cheat-actions">
-            <button class="cheat-copyall" id="cheat-copyall" title="Copy the whole cheatsheet as Markdown — paste into Claude" aria-label="Copy cheatsheet as Markdown">
+            <button class="cheat-copyall" id="cheat-copyall" title="Copy as Markdown: the whole reference with a writing guide, to paste into an AI assistant" aria-label="Copy as Markdown">
               <svg class="ico-copy" width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
                 <rect x="4.6" y="4.6" width="7.4" height="7.4" rx="1.3" stroke="currentColor" stroke-width="1.2"/>
                 <path d="M9.4 4.6 V3.3 A1.3 1.3 0 0 0 8.1 2 H3.3 A1.3 1.3 0 0 0 2 3.3 V8.1 A1.3 1.3 0 0 0 3.3 9.4 H4.6" stroke="currentColor" stroke-width="1.2"/>
@@ -269,20 +278,43 @@
         </div>
       </aside>
 
+      <!-- Browse drawer — in the reference drawer's place, one of them at a time:
+           the songs and the library, then the source of one item. -->
+      <aside class="cheat-drawer" id="browse" aria-label="Browse" hidden>
+        <div class="cheat-head">
+          <span class="cheat-title">Browse</span>
+          <button class="cheat-close" id="browse-close" title="close" aria-label="close">×</button>
+        </div>
+        <div class="browse-pane" id="browse-all">
+          <input class="browse-find" id="browse-find" type="search" placeholder="find by name" aria-label="Find a song or a library item by name" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <div class="cheat-body" id="browse-list"></div>
+        </div>
+        <div class="browse-pane" id="browse-item" hidden>
+          <div class="browse-about">
+            <button class="browse-act" id="browse-back" type="button">← all</button>
+            <b id="browse-name"></b>
+            <button class="browse-act first" id="browse-use" type="button" title="Put a line that uses it into the open file">Use</button>
+            <button class="browse-act" id="browse-copy" type="button" title="Open its source in a new tab, to edit">Open a copy</button>
+            <p id="browse-what"></p>
+          </div>
+          <div class="browse-source" id="browse-source"></div>
+        </div>
+      </aside>
+
     </section>
 
   </main>
 
   <!-- ───────────────────────────── STATUS ───────────────────────────── -->
   <footer class="status">
-    <div class="chunk"><span class="lbl">SR</span><span class="val" id="sr-status">— kHz</span></div>
+    <div class="chunk"><span class="lbl">SR</span><span class="val">48 kHz</span></div>
     <div class="chunk buf"><span class="lbl">Buf</span><span class="val">128</span></div>
     <div class="chunk load"><span class="lbl">Load</span><span class="val" id="load-status">—</span></div>
     <div class="chunk"><span class="lbl">Eng</span>
       <span class="val idle" id="engine-state"><span class="dot"></span>idle</span>
     </div>
     <!-- MIDI is a status-bar I/O chunk (device/connection ledger), never a panel.
-         Connect here; the per-voice arm lives on the mixer strips (docs/midi.md). -->
+         Connect here; the per-voice arm lives on the mixer strips. -->
     <div class="chunk midi">
       <button class="midi-toggle idle" id="midi-enable" title="Connect a MIDI keyboard">
         <span class="lbl">MIDI</span>
@@ -328,8 +360,7 @@
 </div>
 
 <!-- ─────────────────────── MOBILE OVERFLOW SHEET ───────────────────────
-     The phone home for the chrome controls that don't fit: theme, accent,
-     and the workspace doors (Learn / Ref / Share). Opened by the chrome
+     The phone home for the chrome controls that don't fit. Opened by the chrome
      hamburger (#menu-btn); the scrim dismisses it. The accent dots carry the
      same data-color values as the chrome dots, so bindAccentPicker wires them
      automatically. Hidden on desktop — see the @media block in style.css. -->
@@ -353,10 +384,15 @@
     </div>
   </div>
   <div class="sheet-row sheet-acts">
-    <button class="sheet-act" data-act="learn" type="button">Learn</button>
+    <button class="sheet-act" data-act="browse" type="button">Browse</button>
     <button class="sheet-act" data-act="ref" type="button">Ref</button>
     <button class="sheet-act" data-act="share" type="button">Share</button>
   </div>
+  <div class="sheet-row sheet-acts">
+    <button class="sheet-act" data-act="update" type="button">Hot-swap</button>
+    <button class="sheet-act" data-act="format" type="button">Format</button>
+  </div>
+  <nav class="sheet-row sheet-nav" id="sheet-nav" aria-label="Pages"></nav>
 </div>
 
 <!-- Learn modal — overlay iframe of learn/index.html over the live playground.
@@ -371,28 +407,28 @@
     <button class="about-close" id="about-close" title="Close" aria-label="Close">×</button>
     <div class="about-mark">fugue<span class="dot"></span><span class="tld">fm</span></div>
     <div class="about-ver" id="about-version">—</div>
-    <p class="about-blurb">A live-coded language for DSP and patterns — sound and score in one file, right in your browser. Write a patch, hit play, and shape it while it sounds — the engine hot-swaps your edits without dropping a sample.</p>
+    <p class="about-blurb">A live-coded language for DSP and patterns — sound and score in one language, right in your browser. Write a patch, hit play, and shape it while it sounds — the engine hot-swaps your edits without dropping a sample.</p>
     <div class="about-links">
       <button class="about-link" id="about-learn">Take the primer →</button>
       <button class="about-link" id="about-ref">Open the reference →</button>
+      <button class="about-link" id="about-reel" hidden>See the first screen again →</button>
     </div>
     <p class="about-ack">fugue grew from one idea — combining Faust's DSP algebra with Tidal's patterns — and it stands on the shoulders of giants: SuperCollider, TidalCycles, Max/MSP &amp; Pure Data, and many more before them. Thank you.</p>
-    <div class="about-credit">Made by <a href="https://nikhilbhanu.com" target="_blank" rel="noopener">Nikhil Bhanu</a>, aided &amp; abetted by Claude.</div>
+    <p class="about-ack">This page counts visits with GoatCounter: no cookies, no personal data, nothing about what you write or play.</p>
+    <div class="about-credit">Made by <a href="https://nikhilbhanu.com" target="_blank" rel="noopener">Nikhil Bhanu</a>, aided &amp; abetted by Claude.<br>
+      <span id="about-licence">GPL-3.0-only · <a id="about-source" target="_blank" rel="noopener">Source</a> · <a href="./vendor/LICENSES.txt" target="_blank" rel="noopener">Licences</a></span></div>
     <div class="about-foot">handmade · audio is the language</div>
   </div>
 </div>
 
-<!--
-  main.js bootstraps the AudioWorklet, mounts CodeMirror 6 (loaded at
-  runtime from esm.sh), and wires the UI to the worklet's postMessage
-  channel. The wasm-bindgen JS entry point is loaded by main.js, not
-  directly. The AudioWorklet processor is a *module* worklet, registered
-  from main.js with `audioWorklet.addModule`.
--->
+<!-- The first screen, on a first visit: reel.js fills and shows it. -->
+<section class="reel" id="reel" role="dialog" aria-modal="true" aria-label="Showreel" tabindex="-1" hidden></section>
+
 <script type="module" src="./main.js"></script>
-<!-- Analytics: GoatCounter (fuguefm.goatcounter.com) — no cookies, no
-     consent banner, ignores localhost. -->
+<script type="module" src="./reel.js"></script>
+<!-- The visit counter, GoatCounter (fuguefm.goatcounter.com). Its script is
+     served from here; the About card tells of it. -->
 <script data-goatcounter="https://fuguefm.goatcounter.com/count"
-        async src="//gc.zgo.at/count.js"></script>
+        async src="./vendor/goatcounter-count.js"></script>
 </body>
 </html>

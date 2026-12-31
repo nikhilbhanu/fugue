@@ -1,52 +1,29 @@
-// fugue.fm — main-thread bootstrap.
+// fugue.fm — the Playground page.
 //
-// Wires the UI to the real AudioWorklet. Responsibilities:
-//   - Fetch the patch set (patches/index.json) and drive the file tabs.
-//   - Mount CodeMirror 6 (loaded at runtime from esm.sh) with an editorial
-//     theme + a small fugue StreamLanguage; ⌘↵ evaluates (hot_swap).
-//   - Boot the AudioWorklet, compile the wasm once, hot-swap on eval.
-//   - Build the mixer from the worklet's voice list; VU meters are driven
-//     by the {levels} postMessage, knobs/M/S by {set_voice} messages.
-//   - Master-only spectrum + oscilloscope off an AnalyserNode.
-//
-// CodeMirror 6 has no in-tree bundler, so it loads from esm.sh. Every package
-// is pinned to an EXACT version, and the dependents force the same
-// @codemirror/state AND @codemirror/view via ?deps — so view/commands/language
-// share ONE state and ONE view instance and esm.sh can't drift them apart.
-//
-// The VIEW dedup is load-bearing, not cosmetic: CodeMirror highlighting is
-// facet-based, and a facet only matches within a single @codemirror/view
-// module. If we pin view to 6.43.3 but let language resolve its own view (a
-// range that floats to the latest, e.g. 6.43.4), syntaxHighlighting registers
-// against that second view's facets while the editor runs on ours — and ALL
-// syntax highlighting silently dies (no keyword colour, no mini-notation
-// string backing). Pinning the version is NOT enough; it must be in ?deps so
-// every package resolves to the same view build. (This is the bug an earlier
-// "pin to exact versions" commit introduced by deduping state but not view.)
-//
-// @lezer/highlight is pinned and fed into @codemirror/language's ?deps for the
-// SAME reason: HighlightStyle matches tokens by Tag *identity*, so the `tags`
-// object we import must come from the exact same @lezer/highlight build that
-// @codemirror/language tags its StreamLanguage tokens with. Left floating, the
-// two can resolve to different 1.x builds and ALL highlighting silently dies.
-//
-// State is pinned to 6.7.0 because view 6.43.x calls a state method added there
-// (EditorSelection.undirectionalRange) — on an older state, word-select on
-// double-click threw.
+//   - Fetch the song set (patches/index.json) and drive the file tabs and the
+//     browse drawer.
+//   - Mount CodeMirror 6 (vendor/codemirror.js) with a small fugue
+//     StreamLanguage; ⌘↵ evaluates the file, ⇧⌥F formats it.
+//   - Drive the shared EngineCore (engine-core.js): Play starts the active
+//     file, an edit hot-swaps it, another file loads a fresh engine.
+//   - Build the mixer from each build's list of processes; the meters, the spectrum
+//     and the scope read the engine's meter posts and an AnalyserNode.
 
-import { EditorState, StateField, StateEffect, Transaction, ChangeSet, MapMode } from "https://esm.sh/@codemirror/state@6.7.0";
 import {
+  EditorState, StateField, StateEffect, Transaction, ChangeSet, MapMode,
   EditorView, keymap, lineNumbers, highlightActiveLine,
   highlightActiveLineGutter, drawSelection, Decoration, WidgetType,
-} from "https://esm.sh/@codemirror/view@6.43.3?deps=@codemirror/state@6.7.0";
-import {
   defaultKeymap, history, historyKeymap, indentWithTab,
-} from "https://esm.sh/@codemirror/commands@6.10.4?deps=@codemirror/state@6.7.0,@codemirror/view@6.43.3";
-import {
-  StreamLanguage, syntaxHighlighting, HighlightStyle, bracketMatching,
-} from "https://esm.sh/@codemirror/language@6.12.4?deps=@codemirror/state@6.7.0,@codemirror/view@6.43.3,@lezer/highlight@1.2.1";
-import { tags } from "https://esm.sh/@lezer/highlight@1.2.1";
-import initWasm, { version as fugueVersion, Engine } from "./fugue_wasm.js";
+  StreamLanguage, syntaxHighlighting, HighlightStyle, bracketMatching, autocompletion, tags,
+} from "./vendor/codemirror.js";
+import { EngineCore, SAMPLE_RATE, wasmOnMainThread } from "./engine-core.js";
+import { Steps } from "./steps.js";
+import { parseParams, paramFrac, turned, typedBack, completions, useItem } from "./knobs.js";
+import { gapEdits } from "./format.js";
+import { replacesAll, FromTop } from "./piece.js";
+import { WAV_LIMIT, wavBytes, renderWav } from "./bounce.js";
+import { renderNav, REPO_URL } from "./nav.js";
+import { detectPitch, nearestNote, Reading } from "./tuner.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -69,6 +46,9 @@ function createStore(init) {
   };
 }
 
+// The page's own master among the processes: with a space in it, it is no process's name.
+const MASTER = "the master";
+
 const store = createStore({
   activeFile: null,        // filename string
   figTab: "spectrum",      // spectrum | scope
@@ -77,12 +57,12 @@ const store = createStore({
   specSmooth: 20,          // %  — spectral smoothing
   specFloor: -96,          // dB — display floor
   scopeWindow: 14,         // ms — scope display window (post-trigger)
-  voices: {},              // name -> { gain, mute, solo }; plus 'master'
-  voiceOrder: [],          // index -> voice name (from the worklet ack)
-  armable: new Set(),      // voice names that can take live MIDI (docs/midi.md)
-  armedVoice: null,        // the voice the keyboard plays, or null
+  voices: {},              // name -> { gain, mute, solo }; plus MASTER
+  voiceOrder: [],          // index -> process name (from the worklet ack)
+  armable: new Set(),      // names of the processes that can take live MIDI
+  armedVoice: null,        // the process the keyboard plays, or null
   armedMode: "override",   // "override" (pattern + live) | "midi-only" (live only)
-  engineState: "idle",     // idle | loading | running | paused | error
+  engineState: "idle",     // idle | loading | running | paused | muted | error
   bouncing: false,         // offline WAV bounce in progress (transient — set by bounceToWav)
   mview: "code",           // mobile single-pane view: code | panels (desktop ignores it)
 });
@@ -98,6 +78,12 @@ function logEvent(msg) {
   $("#log-ts").textContent = new Date().toTimeString().slice(0, 8);
 }
 
+// What the log says of a patch that no line sends to `out`, of which nothing is played.
+function unheard() {
+  const { heard, voices } = core.manifest;
+  return heard ? null : `nothing is sent to out: add \`${voices[0]?.address ?? "name"} -> out\``;
+}
+
 // `#engine-state` carries a leading status dot (the orange/grey bullet);
 // rewriting its textContent would blow that span away on every update.
 function setEngineState(label, kind /* "running" | "idle" | "err" */) {
@@ -105,19 +91,21 @@ function setEngineState(label, kind /* "running" | "idle" | "err" */) {
   if (!el) return;
   el.classList.remove("idle", "err");
   if (kind === "idle" || kind === "err") el.classList.add(kind);
-  el.innerHTML = `<span class="dot"></span>${label}`;
+  el.innerHTML = `<span class="dot"></span>`;
+  el.append(label); // it may have a file's name in it
 }
 
 const setVoice = (name, patch) => {
   store.set((s) => ({ voices: { ...s.voices, [name]: { ...s.voices[name], ...patch } } }));
   pushVoiceToEngine(name, patch);
 };
-const soloActive = () =>
-  store.get().voiceOrder.some((n) => store.get().voices[n] && store.get().voices[n].solo);
 
 /* ───────────────────────────────────────────────────────────────────
-   Patch set — fetch the manifest build.sh generated, then each source.
+   Song set — fetch the manifest build.sh generated, then each source.
    ─────────────────────────────────────────────────────────────────── */
+const NEW_FILE_SOURCE = "process main { out = sine(220Hz) * 0.2 }\nmain -> out\n";
+let songs = {};            // name -> the song as shipped, in the order they are listed
+
 async function loadPatches() {
   try {
     const r = await fetch("./patches/index.json");
@@ -131,197 +119,91 @@ async function loadPatches() {
         return Object.fromEntries(entries);
       }
     }
-  } catch (err) {
-    console.warn("patch manifest load failed, using inline fallback:", err);
+  } catch { /* reported below */ }
+  // Without the song set the page still works, on one new file.
+  logEvent("could not load the songs");
+  return { "untitled-1.fugue": NEW_FILE_SOURCE };
+}
+
+// Open a song in a tab, or show its tab if it is open.
+function openSong(name) {
+  if (!songs[name]) return;
+  if (fileContents[name] === undefined) {
+    fileContents[name] = songs[name];
+    fileDirty[name] = false;
+    renderFileTabs();
   }
-  // Final fallback: a literal DC patch so the page still boots if the
-  // manifest fetch fails (offline, mid-deploy, dev typo).
-  return { "fallback.fugue": "process { out = 0.1 }\n" };
+  switchFile(name);
 }
 
 /* ───────────────────────────────────────────────────────────────────
-   Audio — AudioWorklet bootstrap. Adapted from the v0.2 playground;
-   the worklet + wasm shim are unchanged, only the message contract
-   grew ({voices} on the ack, {levels} pushed, {set_voice} accepted).
+   Audio — the shared EngineCore (engine-core.js) owns the AudioContext,
+   the worklet and the wasm. This page sends it sources, mixer moves and
+   MIDI messages, and reads back meters for the mixer, the figures and the
+   pattern-step highlight.
    ─────────────────────────────────────────────────────────────────── */
-let audioCtx = null;
-let workletNode = null;
-let masterGainNode = null;
-let analyser = null;
-let wasmCompiled = null;
+const TOO_HEAVY = "too heavy to play";
+const core = new EngineCore({
+  onReady: (ack) => onEngineReady(ack),
+  onError: (msg) => onEngineError(msg),
+  onFatal: (msg) => onEngineFatal(msg),
+  onOverload: (msg) => {
+    store.set({ engineState: "muted" });
+    showBootError(msg, TOO_HEAVY);
+    logEvent(`muted: ${TOO_HEAVY}`);
+  },
+  // What the button says is what sounds, also when the system took the audio.
+  onState: () => {
+    const { engineState } = store.get();
+    if (engineState === "running" && !core.running) store.set({ engineState: "paused" });
+    else if (engineState === "paused" && core.sounding) store.set({ engineState: broken ? "error" : "running" });
+    else syncUI(store.get()); // after a failed edit the state stays "error"
+  },
+  onMeter: ({ cpu, tap }) => { latestCpu = cpu; if (!Number.isFinite(tap[2] + tap[3])) soundRanAway(); },
+  onTurned: (turns) => turnedByController(turns),
+  onWarning: (msg) => { console.warn(`fugue: ${msg}`); logEvent(msg); },
+  onInput: (on) => { logEvent(on ? "input plugged in" : "input unplugged"); refreshPlug(); },
+  onNoInput: (msg) => showBootError(msg, NO_INPUT),
+});
+let playingFile = null;  // the file the engine was last loaded with
+let broken = false;      // the last text sent does not compile: what plays is one before it
+const handSent = new Map(); // knob address -> the value a drag or a controller last gave it
+// Where the engine that plays has a knob by hand and not by its text, for Record: address -> value.
+const knobsByHand = new Map();
+const knobsSinceSent = new Set(); // those turned since a text was last sent
+let knobDefaults = new Map();     // address -> the default in the text that plays
+const fromTop = new FromTop(); // whether the next build starts at the beginning
 let freqData = null;     // Float32Array — analyser frequency bins (dB)
 let timeData = null;     // Float32Array — analyser time-domain samples
-let latestLevels = null; // Float32Array — [peak,rms] per voice + master
-// Uint32Array from the worklet's {active} tap: a flat, packed list of
-// [start,end] absolute-byte pairs — one per atom sounding this block, across
-// all voices (a chord-name lights once; no rest sentinels). Drives the
-// live pattern-step highlight — cleared on hot-swap, replaced on
-// every {levels} push.
-let latestActive = null;
-// DSP load (render time / block budget, 0..1) from the worklet's {cpu} field;
-// null until the first worklet report. Rendered to the `Load` status chunk by
-// frame(); see processor.js for how it's measured.
+// DSP load (render time / block budget, 0..1), null until the first report.
 let latestCpu = null;
 
-async function compileWasmOnce() {
-  if (wasmCompiled) return wasmCompiled;
-  const r = await fetch("./fugue_wasm_bg.wasm");
-  if (!r.ok) throw new Error(`wasm fetch failed: ${r.status}`);
-  wasmCompiled = await WebAssembly.compileStreaming(r.clone()).catch(async () => {
-    const bytes = await r.arrayBuffer();
-    return WebAssembly.compile(bytes);
-  });
-  return wasmCompiled;
-}
-
-// Main-thread wasm-bindgen handle. Initialised once at boot so the
-// header version pill can call `version()` without waiting for the
-// worklet (Play). The same `WebAssembly.Module` is reused for the
-// worklet's own init — wasm-bindgen keeps per-thread tables, so each
-// context binds independently.
-let wasmInitPromise = null;
-async function ensureWasmInit() {
-  if (!wasmInitPromise) {
-    wasmInitPromise = (async () => {
-      const mod = await compileWasmOnce();
-      // Reuse the already-compiled module — the key MUST be `module_or_path`
-      // for wasm-bindgen ≥0.2.93 (it was `module` before the rename). The
-      // wrong key is silently dropped, so init falls back to its default
-      // `new URL(...wasm)` and fetches + recompiles the 874 KB module a
-      // second time on every uncached load. Positional `initWasm(mod)` also
-      // works (as processor.js does) but trips a deprecation warning.
-      await initWasm({ module_or_path: mod });
-    })();
-  }
-  return wasmInitPromise;
-}
-
-async function paintVersionPill() {
+// Paint the header version pill from the wasm `version()` export.
+function paintVersionPill(m) {
   const pill = $("#version-pill");
   const txt = $("#version-text");
   if (!pill || !txt) return;
-  try {
-    await ensureWasmInit();
-    // Write only the version text node — the pill also holds the hover-only
-    // "· about" tail, which textContent on the pill would wipe.
-    txt.textContent = `v${fugueVersion()}`;
-    pill.classList.remove("cold");
-  } catch (err) {
-    console.error("version() failed:", err);
-  }
+  txt.textContent = `v${m.version()}`;
+  pill.classList.remove("cold");
 }
-
-// iOS-silent-switch unlock — the silent <audio> trick. Builds a ~50 ms
-// silent WAV blob on first call, plays it on loop. The element doesn't
-// connect anywhere audible; its only job is to keep an HTMLMediaElement
-// in the "playing" state, which forces Safari's audio session category
-// to "playback" instead of the default "ambient" that respects the
-// silent switch. Harmless on desktop / Android — just a looping silent
-// element with zero CPU cost.
-let silentUnlockEl = null;
-function unlockIosAudioSession() {
-  if (silentUnlockEl) {
-    silentUnlockEl.play().catch(() => {});
-    return;
-  }
-  const sr = 22050, frames = Math.floor(sr / 20); // ~50 ms
-  const buf = new ArrayBuffer(44 + frames);
-  const dv = new DataView(buf);
-  const tag = (off, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); };
-  tag(0, "RIFF"); dv.setUint32(4, 36 + frames, true); tag(8, "WAVE");
-  tag(12, "fmt "); dv.setUint32(16, 16, true);
-  dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);  // PCM, mono
-  dv.setUint32(24, sr, true); dv.setUint32(28, sr, true); // sr, byte rate
-  dv.setUint16(32, 1, true); dv.setUint16(34, 8, true);   // block align, 8-bit
-  tag(36, "data"); dv.setUint32(40, frames, true);
-  for (let i = 0; i < frames; i++) dv.setUint8(44 + i, 0x80); // 8-bit PCM silence
-  const url = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
-  silentUnlockEl = new Audio(url);
-  silentUnlockEl.loop = true;
-  silentUnlockEl.playsInline = true;
-  silentUnlockEl.play().catch(() => {});
-}
-
-async function start() {
-  if (audioCtx) return;
-  store.set({ engineState: "loading" });
-  // iOS Safari mutes Web Audio when the hardware silent switch is on
-  // (its audio session defaults to "ambient"). An HTMLMediaElement that
-  // is actively playing — even silently — elevates the session to
-  // "playback", which bypasses the switch. Must be started inside the
-  // click handler's user-gesture token; loops for the page's lifetime.
-  unlockIosAudioSession();
-  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  // iOS WebKit (Safari + Chrome on iOS) creates AudioContext suspended and
-  // only honours resume() while the user-gesture token is still live —
-  // any await below burns it. Fire-and-forget here keeps the call inside
-  // the click handler's synchronous prefix.
-  audioCtx.resume().catch(() => {});
-  // Reflect the actual sample rate the device gave us (44.1 vs 48 kHz).
-  const srKHz = (audioCtx.sampleRate / 1000).toFixed(audioCtx.sampleRate % 1000 === 0 ? 0 : 1);
-  $("#sr-status").textContent = `${srKHz} kHz`;
-  // The polyfill must register FIRST — it defines TextDecoder/TextEncoder
-  // on the AudioWorkletGlobalScope that processor.js's wasm import needs.
-  await audioCtx.audioWorklet.addModule("./worklet-polyfill.js");
-  await audioCtx.audioWorklet.addModule("./processor.js");
-  const wasmModule = await compileWasmOnce();
-  const source = fileContents[store.get().activeFile] || "process { out = 0.1 }\n";
-  pendingEngineSource = source; // promoted to engineSource on the {ok} ack
-  workletNode = new AudioWorkletNode(audioCtx, "fugue-processor", {
-    numberOfInputs: 0,
-    numberOfOutputs: 1,
-    outputChannelCount: [2],
-    processorOptions: { wasmModule, source },
-  });
-  workletNode.port.onmessage = (e) => handleWorkletMessage(e.data);
-
-  // Master gain node sits between the worklet and the analyser, so the
-  // analyser (and so the figures) see post-master-fader signal.
-  masterGainNode = audioCtx.createGain();
-  masterGainNode.gain.value = (store.get().voices.master?.gain) ?? 1.0;
-  analyser = audioCtx.createAnalyser();
-  analyser.fftSize = 2048;
-  analyser.smoothingTimeConstant = 0; // we do our own temporal averaging
-  analyser.minDecibels = -120;
-  analyser.maxDecibels = 0;
-  freqData = new Float32Array(analyser.frequencyBinCount);
-  timeData = new Float32Array(analyser.fftSize);
-  workletNode.connect(masterGainNode).connect(analyser).connect(audioCtx.destination);
-  logEvent("engine starting…");
-}
-
-async function teardown() {
-  try { if (workletNode) workletNode.disconnect(); } catch {}
-  try { if (masterGainNode) masterGainNode.disconnect(); } catch {}
-  try { if (analyser) analyser.disconnect(); } catch {}
-  try { if (audioCtx) await audioCtx.close(); } catch {}
-  audioCtx = workletNode = masterGainNode = analyser = null;
-}
-
-// Stop audio when the page goes away. iOS keeps the AudioContext *and* the
-// looping silent-unlock <audio> element alive when a tab is hidden, navigated
-// away from, or closed (the media session lingers in the background), so the
-// patch can keep playing after the tab is gone. `pagehide` fires on close,
-// navigation, and bfcache entry — pause the unlock element (releases the media
-// session) and suspend the context so nothing plays on. `pageshow` re-arms the
-// unlock loop if the page is restored from bfcache.
-window.addEventListener("pagehide", () => {
-  try { silentUnlockEl?.pause(); } catch {}
-  try { audioCtx?.suspend(); } catch {}
-  if (audioCtx) store.set({ engineState: "paused" });
-});
-window.addEventListener("pageshow", (e) => {
-  if (e.persisted && silentUnlockEl) { try { silentUnlockEl.play().catch(() => {}); } catch {} }
-});
 
 // `msg` is the full rendered diagnostic (message + line:col + caret block) —
-// shown verbatim in the monospace strip. `head` labels the context.
-function showBootError(msg, head = "compile error") {
+// shown verbatim in the monospace strip. `head` labels the context. `retry`
+// shows the restart button (the engine stopped and needs a new start).
+function showBootError(msg, head = "compile error", retry = false) {
   const el = $("#boot-error");
   if (!el) return;
   const headEl = $("#boot-error-head");
   if (headEl) headEl.textContent = head;
-  $("#boot-error-msg").textContent = msg;
+  // The split puts each character NOT_AN_ARROW matched at an odd index.
+  $("#boot-error-msg").replaceChildren(...msg.split(new RegExp(`(${NOT_AN_ARROW.source})`)).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const span = document.createElement("span");
+    span.className = "no-liga";
+    span.textContent = part;
+    return span;
+  }));
+  $("#boot-error-retry").hidden = !retry;
   el.hidden = false;
   // Pane is on screen → the status-bar "show" affordance isn't needed.
   setErrorToggle(false);
@@ -353,98 +235,295 @@ function setErrorToggle(visible) {
 // our rendered diagnostic (which already starts with "error:"). Strip the
 // wrapper so the strip reads `error: parse: …`, not `Error: error: parse: …`.
 function unwrapErr(e) {
-  return String(e).replace(/^Error:\s*/, "");
+  return String(e?.message ?? e).replace(/^Error:\s*/, "");
 }
 
-async function toggle() {
-  if (!audioCtx) {
-    try {
-      await start();
-      hideBootError();
-    } catch (err) {
-      store.set({ engineState: "error" });
-      // The boot-error pane carries the full diagnostic; the status log stays a
-      // terse status so the two surfaces don't duplicate the error text.
-      showBootError(unwrapErr(err), "engine load failed");
-      logEvent("engine load failed");
-      // Full stack to DevTools — the strip shows the rendered diagnostic.
-      console.error("start() failed:", err);
-      await teardown();
+let sentWhileLoading = null; // the last text sent since the engine began to load
+let stopWhenLoaded = false;  // Stop was pressed since then, and Play was not
+
+// Boot the engine on the active file. Called straight from a click or key
+// press (the AudioContext needs the gesture). A failed start leaves nothing
+// behind, so the next press tries again.
+async function startEngine() {
+  if (core.starting) {
+    if (stopWhenLoaded) {
+      stopWhenLoaded = false;
+      sentWhileLoading = fileContents[store.get().activeFile];
+      store.set({ engineState: "loading" });
     }
+    return core.starting.catch(() => {}); // the first caller tells of a failure
+  }
+  sentWhileLoading = null;
+  stopWhenLoaded = broken = ranAway = false;
+  hurriedAt = -Infinity;
+  const name = store.get().activeFile;
+  const source = fileContents[name] ?? NEW_FILE_SOURCE;
+  store.set({ engineState: "loading" });
+  sentSource(source);
+  playingFile = name;
+  handSent.clear();
+  fromTop.ask(); // owed until something is built: this text may not compile
+  fromTop.send();
+  const startP = core.start(source);
+  try {
+    await startP;
+  } catch (err) {
+    playingFile = null;
+    store.set({ engineState: "error" });
+    showBootError(unwrapErr(err), "audio did not start", true);
+    logEvent("audio did not start");
     return;
   }
-  if (audioCtx.state === "running") {
-    await audioCtx.suspend();
+  if (stopWhenLoaded) { await stopEngine(); return; }
+  freqData = new Float32Array(core.analyser.frequencyBinCount);
+  timeData = new Float32Array(core.analyser.fftSize);
+  pushVoiceToEngine(MASTER, {});
+  // What was turned and sent while it loaded, which there was no engine to take.
+  for (const address of knobsSinceSent) core.setParam(address, knobsByHand.get(address));
+  if (sentWhileLoading !== null) sendToEngine(sentWhileLoading);
+}
+
+// A tap while the engine loads asks for sound again, and so does the next one of
+// the same burst: it may land just after the sound began, and must not pause it.
+// The burst runs from that tap, and again from where the sound begins, however long the load.
+const BURST_MS = 1000;
+let hurriedAt = -Infinity;
+
+async function toggle() {
+  const now = performance.now();
+  if (core.starting) { hurriedAt = now; startEngine(); return; }
+  if (!core.started) { await startEngine(); return; }
+  if (core.dead) { await restartEngine(); return; }
+  if (core.sounding) {
+    if (now - hurriedAt < BURST_MS) { hurriedAt = -Infinity; return; }
+    const ctx = core.audioCtx;
+    await core.suspend();
+    if (core.audioCtx !== ctx) return; // Stop was pressed meanwhile
     store.set({ engineState: "paused" });
     logEvent("paused");
-  } else {
-    await audioCtx.resume();
-    store.set({ engineState: "running" });
-    logEvent("playing");
+    return;
+  }
+  const resumed = core.resume(); // in the tap
+  if (!core.manifest) evaluate(); // nothing has been built yet: try the text again
+  else if (core.muted) {
+    core.wake();
+    if ($("#boot-error-head").textContent === TOO_HEAVY) hideBootError();
+  }
+  await resumed;
+  if (!core.sounding) return;
+  store.set({ engineState: broken ? "error" : "running" });
+  logEvent(unheard() ?? "playing");
+}
+
+// Stop for good: the context closes, the worklet and its engine go. Play
+// starts the file again from the top. The live input is let go, so that the
+// browser's recording light goes out, and is asked for again when it is next pressed.
+async function stopEngine() {
+  core.unplug();
+  if (core.starting) { // there is nothing to close before it is there
+    stopWhenLoaded = true;
+    store.set({ engineState: "idle" });
+    logEvent("stopped");
+    return;
+  }
+  if (!core.started) return;
+  if (core.muted || $("#boot-error-head").textContent === RAN_AWAY) hideBootError();
+  const stopped = core.stop();
+  if (playingFile !== store.get().activeFile) mixerStartsOver();
+  playingFile = null;
+  latestCpu = null;
+  dropSteps();
+  store.set({ engineState: "idle" });
+  logEvent("stopped");
+  await stopped; // Play may be pressed before the context has closed
+}
+
+// The live input's button is there while the open file routes `live`. What
+// plays says so in its manifest; a file not played yet, in its text, where
+// `live` can be nothing else.
+function refreshPlug() {
+  const name = store.get().activeFile;
+  const takes = playingFile === name && core.manifest ? core.manifest.live
+    : /\blive\b/.test((fileContents[name] ?? "").replace(/\/\/.*|"[^"\n]*"/g, ""));
+  if (!takes) core.unplug();
+  const btn = $("#plug"), on = !!core.stream;
+  btn.hidden = !takes;
+  btn.classList.toggle("on", on);
+  btn.setAttribute("aria-pressed", String(on));
+  btn.title = on ? "Stop using the input" : "Play through this file from a guitar, a microphone or an audio interface";
+  refreshTuner();
+}
+
+// While the input is in and the audio runs, its button is a tuner: it shows the note that comes in.
+// Not in the phone layout (mqMobile), to spare a phone the work: there the button stays a button, and
+// neither the timer nor the analyser is there. Nor are they while the page is hidden.
+const TUNER_MS = 80;
+const reading = new Reading();
+const heard = new Float32Array(4096);
+let tunerTimer = null;
+function refreshTuner() {
+  const on = !!core.stream && core.running && !document.hidden && !mqMobile.matches;
+  if (on === (tunerTimer !== null)) return;
+  $("#plug").classList.toggle("tunes", on);
+  if (on) { tunerTimer = setInterval(readTuner, TUNER_MS); return; }
+  clearInterval(tunerTimer);
+  tunerTimer = null;
+  core.unhearInput();
+  reading.clear();
+  showReading();
+}
+
+function readTuner() {
+  const ear = core.hearInput();
+  if (!ear) return;
+  ear.getFloatTimeDomainData(heard);
+  const hz = detectPitch(heard, SAMPLE_RATE);
+  reading.hear(hz && nearestNote(hz), performance.now());
+  showReading();
+}
+
+function showReading() {
+  const { note, inTune, said } = reading, btn = $("#plug"), word = btn.querySelector(".word");
+  btn.classList.toggle("note", !!note);
+  btn.classList.toggle("in-tune", inTune);
+  const text = note ? note.name + note.octave : "input";
+  if (word.textContent !== text) {
+    word.textContent = note ? note.name : text;
+    if (note) word.append(Object.assign(document.createElement("sub"), { textContent: note.octave }));
+  }
+  // The scale is 62px wide, for 100 cents.
+  if (note) btn.querySelector(".cents i").style.transform = `translateX(${(note.cents * 0.62).toFixed(1)}px)`;
+  if ($("#tuner-says").textContent !== said) $("#tuner-says").textContent = said;
+}
+
+const NO_INPUT = "no input";
+async function togglePlug() {
+  if (core.stream) { core.unplug(); return; }
+  const started = core.running && !core.dead ? null : toggle(); // in the same tap
+  try {
+    await core.plugIn();
+    if (core.stream && $("#boot-error-head").textContent === NO_INPUT) hideBootError();
+  } catch (err) {
+    await started; // a build clears the strip
+    showBootError(err.message, NO_INPUT);
   }
 }
 
-function sendHotSwap(src) {
-  // Remember what the engine is about to compile — the pattern-step
-  // highlight maps its byte spans against this exact string (promoted to
-  // `engineSource` on the worklet's ack). Drop the spans we still hold:
-  // they index the *previous* source until the rebuild lands.
+// Remember the source the engine is about to compile: the pattern-step
+// highlight reads its steps from this exact string (promoted to
+// `engineSource` on the worklet's ack). Live doc === src at every send site.
+function sentSource(src) {
   pendingEngineSource = src;
-  latestActive = null;
-  if (!workletNode) { start().catch((e) => console.error(e)); return; }
-  workletNode.port.postMessage({ hot_swap: src });
+  editsSincePending = ChangeSet.empty(src.length);
+  knobsSinceSent.clear();
+}
+
+function turnedByHand(address, value) {
+  knobsByHand.set(address, value);
+  knobsSinceSent.add(address);
+}
+
+// Another engine plays. A loaded one has its knobs where its text says, and so has a
+// swapped one those whose default was edited; what was turned while it was built, it was told.
+function knobsOfNewEngine({ ok, manifest }) {
+  const defaults = new Map(manifest.knobs.map((k) => [k.address, k.default]));
+  for (const address of knobsByHand.keys()) {
+    if (knobsSinceSent.has(address)) continue;
+    if (ok === "loaded" || defaults.get(address) !== knobDefaults.get(address)) knobsByHand.delete(address);
+  }
+  knobDefaults = defaults;
+}
+
+// The active file to the engine: an edit of the playing file hot-swaps
+// (params, transport, mixer and DSP state carry); another file, or one whose
+// text was replaced whole (piece.js), loads a fresh engine, which starts at the
+// beginning. Before the first Play there is nothing to send to; while the engine
+// loads, the last text is kept for it (startEngine).
+function sendToEngine(src) {
+  if (!core.started) {
+    if (core.starting) sentWhileLoading = src;
+    return false;
+  }
+  const before = [pendingEngineSource, editsSincePending];
+  sentSource(src);
+  const name = store.get().activeFile, other = name !== playingFile;
+  if (other || fromTop.owed) {
+    broken = !core.load(src);
+    // A text that does not compile leaves the file that plays as it is, with its mixer and its knobs.
+    if (!broken) {
+      handSent.clear();
+      if (other) {
+        playingFile = name;
+        engineSource = ""; // the editor no longer shows what plays
+        dropSteps();
+        mixerStartsOver();
+        fromTop.ask();
+      }
+      fromTop.send();
+    }
+  } else {
+    for (const p of typedBack(parseParams(src, library), handSent, core.manifest?.knobs ?? [])) {
+      handSent.set(p.address, p.value);
+      core.setParam(p.address, p.value);
+      turnedByHand(p.address, p.value);
+    }
+    broken = !core.hotSwap(src);
+  }
+  if (broken) [pendingEngineSource, editsSincePending] = before; // an answer still to come is to that one
+  return true;
 }
 
 function pushVoiceToEngine(name, patch) {
-  if (name === "master") {
-    // Master is a Web Audio GainNode, not an engine voice.
-    if (!masterGainNode) return;
-    const m = store.get().voices.master;
-    masterGainNode.gain.value = m.mute ? 0 : m.gain;
+  if (name === MASTER) {
+    // Master is a Web Audio GainNode, not a process of the engine.
+    const m = store.get().voices[MASTER];
+    if (m) core.setMasterGain(m.mute ? 0 : m.gain);
     return;
   }
   const idx = store.get().voiceOrder.indexOf(name);
-  if (idx >= 0 && workletNode) {
-    workletNode.port.postMessage({ set_voice: { index: idx, ...patch } });
-  }
+  if (idx >= 0) core.setVoice(idx, patch);
 }
 
-// Replay the whole mixer to a freshly-built engine. The engine carries
-// voice_mix across hot_swap by name, but a cold `loaded` build starts at
-// defaults — push anything the user already moved.
+// A different file is a different piece: its strips are at unity, and none is armed.
+function mixerStartsOver() {
+  store.set({ voices: { [MASTER]: store.get().voices[MASTER] }, armedVoice: null });
+}
+
+// Replay the mixer to a freshly built engine of the same file (Play after
+// Stop): a fresh engine starts with every strip at unity.
 function replayMixer() {
   const s = store.get();
   s.voiceOrder.forEach((name, idx) => {
     const v = s.voices[name];
-    if (!v || !workletNode) return;
-    if (v.gain !== 1 || v.mute || v.solo) {
-      workletNode.port.postMessage({ set_voice: { index: idx, gain: v.gain, mute: v.mute, solo: v.solo } });
+    if (v && (v.gain !== 1 || v.mute || v.solo)) {
+      core.setVoice(idx, { gain: v.gain, mute: v.mute, solo: v.solo });
     }
   });
 }
 
 /* ───────────────────────────────────────────────────────────────────
-   MIDI keyboard — a playground input device, NOT a language feature
-   (CLAUDE.md §8/§9). The keyboard plays the *armed* mixer voice; the engine
-   owns note priority and the per-voice arm/override (docs/midi.md), so this
-   module only (a) connects Web MIDI and forwards raw note events to the
-   worklet, and (b) drives the status-bar connection chunk. The arm control
-   itself lives on each mixer strip (see makeStrip / toggleArm).
+   MIDI — a playground input device, not a language feature. The keys
+   play the *armed* process and controllers turn its knobs; what a
+   message does is the worklet's to say, so this module only connects Web
+   MIDI, forwards every message with its time and drives the status-bar
+   chunk. The arm control lives on each mixer strip (makeStrip / toggleArm).
 
-   Web MIDI is Chromium + Firefox only — Safari/iOS has no support, so the
-   chunk degrades to `n/a` there.
+   Web MIDI is Chromium and Firefox only; Safari and iOS have none, so the
+   chunk reads `n/a` there. Access is requested only when the user clicks
+   the chunk or arms a strip.
    ─────────────────────────────────────────────────────────────────── */
-let midiAccess = null;        // MIDIAccess, once the user enables input
+let midiAccess = null;
 
 const midiSupported = () => typeof navigator !== "undefined" && !!navigator.requestMIDIAccess;
 
 async function enableMidi() {
-  if (!midiSupported()) return;
+  if (!midiSupported() || midiAccess) return;
   try {
     midiAccess = await navigator.requestMIDIAccess({ sysex: false });
   } catch (err) {
     setMidiStatus("denied", "idle");
-    console.error("requestMIDIAccess failed:", err);
+    logEvent("MIDI access was refused");
+    console.warn("requestMIDIAccess failed:", err);
     return;
   }
   attachMidiInputs();
@@ -461,27 +540,7 @@ function attachMidiInputs() {
   for (const input of midiAccess.inputs.values()) input.onmidimessage = onMidiMessage;
 }
 
-function midiInputCount() {
-  if (!midiAccess) return 0;
-  let n = 0;
-  for (const _ of midiAccess.inputs.values()) n++;
-  return n;
-}
-
-// Forward raw note events to the worklet. The engine resolves note priority
-// and applies them to the armed voice (docs/midi.md) — the page holds no note
-// state. Channel/velocity are ignored for now (mono + poly-by-allocation).
-function onMidiMessage(e) {
-  const [status, d1, d2] = e.data;
-  const kind = status & 0xf0;
-  if (kind === 0x90 && d2 > 0) {
-    workletNode?.port.postMessage({ note_on: d1 });
-  } else if (kind === 0x80 || (kind === 0x90 && d2 === 0)) {
-    workletNode?.port.postMessage({ note_off: d1 });
-  } else if (kind === 0xb0 && (d1 === 123 || d1 === 120)) {
-    workletNode?.port.postMessage({ all_notes_off: true });
-  }
-}
+const onMidiMessage = (e) => core.midi(e.data, e.timeStamp);
 
 // The MIDI status chunk carries a leading dot (like `#engine-state`); writing
 // textContent would blow that span away, so rebuild it and toggle the kind on
@@ -496,8 +555,6 @@ function setMidiStatus(label, kind /* "idle" | "on" | "na" */) {
   }
 }
 
-// Reconcile the status chunk: support, connection, device count. Target
-// selection moved onto the mixer strips (the per-voice arm, docs/midi.md).
 function refreshMidiUI() {
   const enableBtn = $("#midi-enable");
   if (!enableBtn) return;
@@ -509,7 +566,7 @@ function refreshMidiUI() {
   if (!midiAccess) {
     setMidiStatus("off", "idle");
   } else {
-    const n = midiInputCount();
+    const n = midiAccess.inputs.size;
     setMidiStatus(n === 0 ? "no device" : n === 1 ? "1 device" : `${n} devices`, "on");
   }
 }
@@ -519,10 +576,10 @@ function bindMidi() {
   refreshMidiUI();
 }
 
-// ── Per-voice arm (docs/midi.md) ──────────────────────────────────────────
-// The keyboard drives exactly one voice at a time. A strip's arm button cycles
-// off → override → MIDI-only → off; arming is exclusive, lazily connects MIDI,
-// and is re-asserted to the engine on every (re)build (a cold build resets it).
+// ── Per-process arm ─────────────────────────────────────────────────────────
+// The keyboard drives exactly one process at a time. A strip's arm button cycles
+// off → override → MIDI-only → off; arming is exclusive, connects MIDI on
+// first use, and is re-sent to the engine after every build.
 //   override  — the pattern plays; live preempts while a key is held.
 //   MIDI-only — the pattern is muted; only the keyboard sounds.
 
@@ -539,23 +596,19 @@ function toggleArm(name) {
     armedMode = "override";
   }
   store.set({ armedVoice, armedMode });
-  // Arming implies you want to play — request MIDI access if not yet granted.
-  if (armedVoice && !midiAccess) enableMidi();
+  if (armedVoice) enableMidi();
   applyArm();
   refreshArmUI();
 }
 
-// Push the current arm to the engine: voice index (or -1 to disarm) + the mode.
+// Push the current arm to the engine: the process (or null to disarm) + the mode.
 function applyArm() {
   const s = store.get();
-  const idx = s.armedVoice ? s.voiceOrder.indexOf(s.armedVoice) : -1;
-  workletNode?.port.postMessage({ arm: idx, midi_only: s.armedMode === "midi-only" });
+  core.arm(s.armedVoice, s.armedMode === "midi-only");
 }
 
-// Light the armed voice's arm button: override fills the accent, MIDI-only fills
-// dark (it mutes the pattern, echoing Mute). The button is the only "armed"
-// signal, like solo; the overridden pattern stops highlighting on its own (the
-// engine suppresses the active-span tap for the armed voice).
+// Light the armed process's arm button: override fills half the button,
+// MIDI-only fills it (it mutes the pattern, like Mute).
 function refreshArmUI() {
   const armed = store.get().armedVoice;
   const midiOnly = store.get().armedMode === "midi-only";
@@ -564,60 +617,84 @@ function refreshArmUI() {
     const on = name === armed;
     rec.armBtn?.classList.toggle("on", on);
     rec.armBtn?.classList.toggle("only", on && midiOnly);
+    rec.armBtn?.setAttribute("aria-pressed", String(on));
   }
 }
 
-function handleWorkletMessage(data) {
-  if (data?.levels) {
-    latestLevels = data.levels;
-    if (data.active instanceof Uint32Array) latestActive = data.active;
-    if (typeof data.cpu === "number") latestCpu = data.cpu;
-    return;
-  }
-  if (data?.ok) {
-    // A successful build clears any lingering compile-error strip.
+function onEngineReady(ack) {
+  // A successful build clears any lingering compile-error strip, but not one that
+  // a later text has put there.
+  if (!broken) {
+    ranAway = false; // its first levels say whether it has
     hideBootError();
-    // The worklet compiled `pendingEngineSource` — adopt it as the
-    // coordinate frame for the pattern-step highlight (rebuilds the
-    // byte→char map, resets edit tracking, forces a re-dispatch).
-    promoteEngineSource();
-    if (Array.isArray(data.voices)) onVoiceList(data.voices, data.armable);
-    if (data.ok === "loaded" || data.ok === "loaded-on-edit") {
-      store.set({ engineState: "running" });
-      replayMixer();
-      logEvent(data.ok === "loaded-on-edit" ? "reloaded on edit" : "loaded");
-    } else if (data.ok === "swapped") {
-      // A hot-swap doesn't change transport — a swap while paused must stay
-      // paused. But a successful swap does clear a stale compile-error dot,
-      // so resolve the state from the live context rather than forcing it.
-      store.set({ engineState: audioCtx?.state === "running" ? "running" : "paused" });
-      logEvent("hot-swapped");
-    }
-    return;
+    // In the strip as well as the log, which a phone cuts short.
+    if (unheard()) showBootError(unheard(), "nothing is heard");
   }
-  if (data?.error) {
-    store.set({ engineState: "error" });
-    // The strip shows the full rendered diagnostic (line:col + caret); the
-    // status log stays a terse status — no point echoing the error text in
-    // both, and the hand-font log shouldn't quote a monospace diagnostic. The
-    // orange Eng chunk already flags the error state. The editor stays visible
-    // above the strip so the user can fix the source — and on a hot-swap
-    // failure the old engine keeps playing, so this is a non-blocking notice.
-    showBootError(unwrapErr(data.error), "compile error");
-    logEvent("compile error");
+  // Adopt the compiled source as the highlight's coordinate frame.
+  promoteEngineSource();
+  knobsOfNewEngine(ack);
+  editor?.dispatch({ effects: engineBuilt.of(null) });
+  onVoiceList(ack.manifest.voices);
+  if (ack.ok === "loaded") {
+    fromTop.loaded();
+    replayMixer();
+    // A tap that hurried the start: its burst is counted from here, where the sound begins.
+    if (core.starting && hurriedAt > -Infinity) hurriedAt = performance.now();
   }
+  // A swap doesn't change transport — a swap while paused stays paused.
+  store.set({ engineState: broken ? "error" : core.running ? "running" : "paused" });
+  if (!broken) logEvent(unheard() ?? (ack.ok === "loaded" ? `playing ${playingFile ?? ""}`.trim() : "hot-swapped"));
 }
 
-// The worklet reports voice names on every (re)build. Reconcile the store
+// What is heard while the file in front is another, which does not compile.
+const playsOn = () => core.sounding && playingFile !== store.get().activeFile ? `${playingFile} plays on` : null;
+
+function onEngineError(msg) {
+  // The strip shows the full diagnostic; the old engine keeps playing.
+  store.set({ engineState: "error" });
+  showBootError(unwrapErr(msg), "compile error", core.dead || ranAway);
+  logEvent(playsOn() ? `compile error: ${playsOn()}` : "compile error");
+}
+
+// The master's level, peak or RMS, is not a number any more: a feedback loop grew without end, and the speakers
+// get silence. What goes round the loop outlives an edit of it, so a fresh engine is offered.
+const RAN_AWAY = "the sound ran away";
+let ranAway = false; // the engine that plays did, and the strip has said so
+function soundRanAway() {
+  if (ranAway) return;
+  ranAway = true;
+  // In lines that a phone shows whole: the strip does not wrap.
+  showBootError("What this patch puts out is not a number\nany more, and the speakers get silence.\n" +
+    "Most often a feedback loop comes back louder\nthan it went. Mend it, then restart: an edit\nalone may not bring the sound back.", RAN_AWAY, true);
+  logEvent(RAN_AWAY);
+}
+
+function onEngineFatal(msg) {
+  store.set({ engineState: "error" });
+  showBootError(unwrapErr(msg), "audio stopped", true);
+  logEvent("audio stopped");
+}
+
+// Restart after the engine stopped: a new context, a new engine, the active
+// file from the top.
+async function restartEngine() {
+  core.stop(); // not awaited: the new start must be in the tap
+  if (playingFile !== store.get().activeFile) mixerStartsOver();
+  playingFile = null;
+  hideBootError();
+  await startEngine();
+}
+
+// The worklet reports the processes' names on every (re)build. Reconcile the store
 // by name so gain/mute/solo survive an edit, then rebuild the strips.
-function onVoiceList(names, armable) {
+function onVoiceList(list) {
+  const names = list.map((v) => v.address);
   const prev = store.get().voices;
   const voices = {};
   for (const n of names) voices[n] = prev[n] || { gain: 1, mute: false, solo: false };
-  voices.master = prev.master || { gain: 1, mute: false, solo: false };
-  // `armable[]` is parallel to `names` — keep the armable voices as a name set.
-  const armableSet = new Set((armable || []).flatMap((ok, i) => (ok ? [names[i]] : [])));
-  // A rebuild may drop or un-arm the previously-armed voice.
+  voices[MASTER] = prev[MASTER] || { gain: 1, mute: false, solo: false };
+  const armableSet = new Set(list.filter((v) => v.armable).map((v) => v.address));
+  // A rebuild may drop or un-arm the previously-armed process.
   let armed = store.get().armedVoice;
   if (armed && !armableSet.has(armed)) armed = null;
   store.set({ voiceOrder: names, voices, armable: armableSet, armedVoice: armed });
@@ -630,39 +707,39 @@ function onVoiceList(names, armable) {
    CodeMirror 6 — editorial theme + a small fugue StreamLanguage. The
    eval-flash is a line Decoration driven by a StateField (a CodeMirror idiom).
    ─────────────────────────────────────────────────────────────────── */
-// v0.7 surface keywords: process / feedback / out / param / import|from|as
-// (the v0.6 `fugue` block keyword retired); 4 top-level config names
-// (tempo / sample_rate / channels / midi), and the stdlib names — stage
-// primitives + pattern combinators + math + HOFs.
-const FUGUE_KEYWORDS = /^(?:process|feedback|out|param|import|from|as)\b/;
-const FUGUE_CONFIG   = /^(?:tempo|sample_rate|channels|midi)\b/;
+// Surface keywords (crates/fugue-compiler/src/token.rs::Keyword): the block words,
+// and `tempo`, the one top-level setting a patch writes, with `bar`, its reader.
+const FUGUE_KEYWORDS = /^(?:process|feedback|out|param)\b/;
+const FUGUE_CONFIG   = /^(?:tempo|bar)\b/;
+// A function given a name at the start of a line: `warm(x, amount) = …` or `warm(x) { … }`.
+const FUGUE_FUNCTION = /^[A-Za-z_]\w*(?=\([^()]*\)\s*(?:=(?!=)|\{))/;
+// Built-in names: the stdlib stages and math functions, the bank helpers and
+// the pattern transforms. host/web/src/playground.rs checks this
+// list against the generated cheat sheet.
 const FUGUE_STDLIB = new Set([
-  // oscillators
-  "sine","tri","saw","square","pulse","phasor","noise","noise_pink",
+  // sources
+  "saw", "saw_naive", "square", "tri", "pulse", "sine", "phasor", "noise", "noise_pink",
   // filters
-  "lpf","hpf","bpf","peak","ladder","smooth",
+  "lpf", "hpf", "bpf", "ladder", "onepole_lp", "allpass_fc", "peak", "dc_block",
   // envelopes
-  "ar","adsr","decay","env_follow","ramp",
-  // dynamics
-  "tanh","comp","tape_sat","bit_crush",
-  // delays
-  "delay","delay_frac","delay_thiran","delay_mod","allpass","comb_ff",
-  // reverbs
-  "fdn4","fdn8","fdn16","plate","freeverb",
-  // modulation
-  "lfo","vibrato","chorus","phaser","flanger","tremolo",
-  // pitch / physical / drums
-  "pitch_shift","karplus","kick","snare","hat",
-  // math / samples / stereo
-  "sin","cos","exp","mix","clamp","sample","play","scale",
-  "pan","width","mid_side","from_mid_side","stereo",
-  // HOFs + matrix helpers
-  "par","sum","seq","prod","dot","matvec","matmat","norm",
-  "hadamard","householder","identity","diag",
-  // pattern combinators
-  "pure","silence","fmap","cat","fastcat","stack",
-  "fast","slow","rev","every","off","jux","palindrome","iter",
-  "late","early","degrade","degrade_by","octave","voicing",
+  "ar", "adsr", "env_follow", "smooth",
+  // saturation, dynamics
+  "tanh", "tape_sat", "comp_gain",
+  // delay and reverb
+  "delay", "delay_fb", "delay_thiran", "delay_mod", "scan", "tape", "allpass_1", "fdn8",
+  // modulation, stereo
+  "tremolo", "vibrato", "chorus", "flanger", "phaser", "pan", "binaural",
+  // composite voices
+  "karplus",
+  // math
+  "sin", "cos", "exp", "ln", "tan", "sqrt", "pow", "abs", "floor", "min", "max",
+  // written in fugue
+  "clamp", "lerp", "mod", "fract", "ceil", "sign", "round", "latch", "comb_ff", "bit_crush", "up", "down", "rc_low", "rc_high", "diodes", "rails",
+  // banks and matrices
+  "par", "sum", "mix", "fan", "hadamard", "householder",
+  // pattern transforms
+  "chunk", "degrade", "degrade_by", "early", "every", "fast", "iter", "late", "legato", "n",
+  "octave", "off", "palindrome", "rev", "scale", "slow", "swing", "swing_by", "voicing",
 ]);
 
 const fugueLang = StreamLanguage.define({
@@ -672,22 +749,25 @@ const fugueLang = StreamLanguage.define({
     if (stream.match("//")) { stream.skipToEnd(); return "comment"; }
     if (stream.match(/^"(?:[^"\\]|\\.)*"/)) return "string";        // mini-notation
     if (stream.match(/^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/)) { // number + unit
-      stream.match(/^(?:kHz|Hz|ms|us|s|dB|bpm|rad)\b/);
+      stream.match(/^(?:kHz|Hz|ms|us|s|dB|bpm)\b/);
       return "number";
     }
     if (stream.match(FUGUE_KEYWORDS)) return "keyword";
     if (stream.match(FUGUE_CONFIG))   return "meta";                // top-level config
+    if (stream.sol() && stream.match(FUGUE_FUNCTION)) return "variableName.definition";
     if (stream.match(/^(?:\|>|->)/)) return "operator";            // |> compose, -> route
     const ident = stream.match(/^[A-Za-z_][A-Za-z0-9_]*/);
     if (ident) {
       const word = ident[0];
       if (FUGUE_STDLIB.has(word)) return "builtin";
-      // dotted stdlib: param.log, midi.cc, midi.note, etc.
+      // dotted stdlib: param.lin / param.log / param.step
       const dot = stream.match(/^\.[A-Za-z_][A-Za-z0-9_]*/);
-      if (dot && (word === "param" || word === "midi" || word === "ui")) return "builtin";
+      if (dot && word === "param") return "builtin";
+      // A library item: `process kick = drums.kick`.
+      if (dot && /^\s*process\s+\w+\s*=\s*$/.test(stream.string.slice(0, stream.start))) return "builtin";
       return "variableName";
     }
-    if (stream.match(/^[-+*/=<>().,;:{}\[\]]/)) return "operator";
+    if (stream.match(/^[-+*/=!<>().,;:{}\[\]@]/)) return "operator"; // `@3(x)`: x, three samples ago
     stream.next();
     return null;
   },
@@ -701,6 +781,7 @@ const fugueHighlight = HighlightStyle.define([
   { tag: tags.string, color: "var(--ink)", backgroundColor: "var(--signal-soft)" },
   { tag: tags.number, color: "var(--ink)", fontWeight: "500" },
   { tag: tags.variableName, color: "var(--ink)" },
+  { tag: tags.definition(tags.variableName), color: "var(--ink)", fontWeight: "700" },
   { tag: tags.standard(tags.variableName), color: "var(--ink-2)" },
   { tag: tags.operator, color: "var(--ink-2)" },
 ]);
@@ -721,28 +802,22 @@ const editorialTheme = EditorView.theme({
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--signal)", fontWeight: "700", fontStyle: "normal" },
   ".cm-activeLine": { backgroundColor: "rgba(255, 85, 29, 0.05)", boxShadow: "inset 3px 0 0 var(--signal)" },
   "&.cm-focused .cm-cursor": { borderLeftColor: "var(--signal)", borderLeftWidth: "2px" },
-  // Selection is drawn in its own layer that CM parks BEHIND the text (z-index
-  // -2). Two problems with the old `--signal-soft` fill: it's the exact colour
-  // of the string backing (so selecting a pattern showed nothing), and behind
-  // the string's opaque backing it was occluded anyway. Pull the layer in FRONT
-  // of the content and wash it with a translucent accent (`--signal-sel`,
-  // recomputed per-accent in applyAccentVars) — readable through the text, and
-  // visible over the string backings.
-  //
-  // `!important` is load-bearing: CM's base theme sets both the layer z-index
-  // and the selection colour, and plain theme values lose to it (verified in a
-  // headless repro — without it the computed values stayed at CM's -2 / default
-  // lavender, and the selection was invisible).
-  //
-  // `pointerEvents: none` is REQUIRED now that the layer is in front: CM leaves
-  // the layer hit-testable (computed `auto`), so an in-front selection rect
-  // would swallow clicks/drags on the inline @param knob widgets it overlaps.
-  // The cursor layer is pointer-events:none for the same reason; the rects
-  // inherit it. (No !important needed — CM sets no pointer-events here.)
+  // The selection is drawn over the text, not behind it as CM has it, so that it
+  // shows on a pattern's opaque backing; and translucent (`--signal-sel`, set
+  // per accent in applyAccentVars), so that the text reads through it. CM's base
+  // theme wins over plain values here, hence `!important`. Without
+  // `pointerEvents: none` the layer would take the clicks and drags of the
+  // `param` knobs under it.
   ".cm-selectionLayer": { zIndex: "1 !important", pointerEvents: "none" },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
     backgroundColor: "var(--signal-sel) !important",
   },
+  ".cm-tooltip": { backgroundColor: "var(--surface)", border: "1px solid var(--hairline)" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--mono)", fontSize: "12px", maxHeight: "18em" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { padding: "3px 10px" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > completion-section": { padding: "3px 10px", borderBottom: "1px solid var(--hairline-2)", color: "var(--ink-3)", opacity: "1" },
+  ".cm-tooltip-autocomplete ul li[aria-selected]": { background: "var(--signal-soft)", color: "var(--ink)" },
+  ".cm-completionDetail": { color: "var(--ink-3)", fontStyle: "normal" },
 }, { dark: false });
 
 // Eval flash — a line Decoration set over the evaluated range, cleared on
@@ -775,13 +850,30 @@ const flashField = StateField.define({
   provide: (f) => EditorView.decorations.from(f),
 });
 
-// Pattern-step highlight — a mark Decoration over the mini-notation atoms
-// currently sounding (the live-coding step-highlight idiom). The rAF loop maps the
-// worklet's active-span tap (absolute `.fugue` byte ranges) onto live-doc
-// positions and pushes a fresh set through `setPatternHl` whenever the set
-// of lit atoms changes.
+// JetBrains Mono joins `<~`, `~>` and `<-` into arrows, and in fugue they are a
+// bracket beside a rest or a minus (`"<~ 1>"`, `"<-7 0>"`). Ligatures form
+// across element boundaries, so the second character gets an element that
+// turns them off (`.no-liga`); `|>` and `->` stay joined.
+const NOT_AN_ARROW = /(?<=<)[~-]|(?<=~)>/g;
+const noLiga = Decoration.mark({ class: "no-liga" });
+const noLigaMarks = (doc) =>
+  Decoration.set([...doc.toString().matchAll(NOT_AN_ARROW)].map((m) => noLiga.range(m.index, m.index + 1)));
+const noLigaField = StateField.define({
+  create: (state) => noLigaMarks(state.doc),
+  update: (deco, tr) => (tr.docChanged ? noLigaMarks(tr.newDoc) : deco),
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+// Pattern-step highlight — a mark Decoration over what steps.js says is lit
+// (the live-coding step-highlight idiom). The rAF loop maps it onto live-doc
+// positions and pushes a fresh set through `setPatternHl` whenever that
+// changes. A pulsing route's mark only names the CSS variable that carries its
+// level, so its brightness moves with no transaction.
 const setPatternHl = StateEffect.define();
-const patternHlMark = Decoration.mark({ class: "cm-pattern-active" });
+const patternHlMark = (how) => Decoration.mark(
+  how === "step" ? { class: "cm-pattern-active" }
+  : how === "glow" ? { class: "cm-pattern-glow" }
+  : { class: "cm-pattern-pulse", attributes: { style: `--pulse: var(--pulse-${how})` } });
 const patternHlField = StateField.define({
   create: () => Decoration.none,
   update(deco, tr) {
@@ -798,233 +890,98 @@ const patternHlField = StateField.define({
 });
 
 /* ───────────────────────────────────────────────────────────────────
-   Inline @param knobs — the mixer's rotary control, rendered as a
-   CodeMirror widget right after each @param's value. Dragging rewrites
-   the numeric literal in the source (so the value stays visible and
-   survives a save/eval) AND pushes a live `set_param` to the engine
-   (so it's audible without a re-eval) — the mixer-knob contract,
-   applied to declared parameters.
+   Inline `param` knobs — the mixer's rotary control, rendered as a
+   CodeMirror widget right after each `param`'s value, and after each
+   value in a library item's braces. Dragging rewrites the numeric
+   literal in the source (so the value stays visible and survives a
+   save/eval) AND pushes a live `set_param` to the engine (so it's
+   audible without a re-eval) — the mixer-knob contract, applied to
+   declared parameters.
 
-   The knob is a pure function of the document text: parse the value,
-   draw the arc. A drag is the only writer; typing a number just
-   re-renders. Bool params (gates) get no knob — they're driven by the
-   pattern score, and a two-state "knob" reads as noise.
+   The knob is a function of the document text: parse the value, draw the
+   arc. A drag and a MIDI controller write it; typing a number just re-renders. A knob
+   the score drives is the score's, and does not turn. Bool params (gates)
+   get no knob — they're driven by the pattern score, and a two-state "knob"
+   reads as noise.
    ─────────────────────────────────────────────────────────────────── */
 
-// Unit suffix → SI factor. set_param expects base units (Hz, seconds);
-// the editor shows surface units (kHz, ms, …). Real params are unitless.
-// Suffixes are case-sensitive, SI-spelled: `Hz`, `kHz`, `dB` capitalised.
-const UNIT_SI = {
-  Hz: 1, kHz: 1e3,
-  ms: 1e-3, us: 1e-6, s: 1,
-  dB: 1, rad: 1, bpm: 1,
-};
-
-// One v0.3 @param line: `@param name: Kind = default [unit] [...]`.
-const PARAM_RE_V3 =
-  /^(\s*@param\s+)([A-Za-z_]\w*)(\s*:\s*)(Freq|Time|Real|Bool)(\s*=\s*)(-?[0-9.]+(?:[eE][+-]?[0-9]+)?)(kHz|Hz|ms|us|s|dB|rad)?/;
-
-// One v0.6 param decl inside a process body:
-//   `name = param.<taper>(lo[unit], hi[unit]) default[unit] [|> smooth(...)]`
-// We don't capture the smooth tail here — the knob mounts at the default
-// value token's end; dragging rewrites just the default literal.
-const PARAM_RE_V6 =
-  /^(\s*)([A-Za-z_]\w*)(\s*=\s*param\.)(lin|log|exp|step)(\s*\(\s*)(-?[0-9.]+(?:[eE][+-]?[0-9]+)?)(kHz|Hz|ms|us|s|dB|rad|bpm)?(\s*,\s*)(-?[0-9.]+(?:[eE][+-]?[0-9]+)?)(kHz|Hz|ms|us|s|dB|rad|bpm)?(\s*\)\s+)(-?[0-9.]+(?:[eE][+-]?[0-9]+)?)(kHz|Hz|ms|us|s|dB|rad|bpm)?/;
-
-// Synthesised-range cache, keyed by param name. A `@param` with no
-// declared `[lo,hi]` gets a knob range of `[0, 2·value]` — but anchored
-// to the value *as loaded*, not the live literal. Without this anchor a
-// drag rewrites the literal, the re-parse moves `hi` with it, and the
-// knob fraction sticks at 0.5 (and the dragged value runs away). Pinned
-// on first sighting; cleared on every file load (see loadIntoEditor).
-const _synthRange = new Map();
-
-// Scan the document for @param lines. Each entry carries the doc offsets
-// of the numeric literal (what a drag rewrites), the value token end
-// (where the knob mounts), and the knob's range/taper. A missing
-// `[lo,hi]` is synthesised as [0, 2·default] so the knob still has throw.
-// Engine-side param name. `compile.rs` namespaces a named process's
-// params as `<process>_<param>` (idempotent if the source already
-// prefixed it); an anonymous `process { }` / `process(in)` keeps bare
-// names. The inline knob's live `set_param` MUST use this engine name —
-// sending the bare `freq` against an engine that declared `drone_freq`
-// is an `UnknownName` no-op, so the drag only lands on the next hot-swap.
-function engineParamName(process, name) {
-  if (!process) return name;
-  const prefix = process + "_";
-  return name.startsWith(prefix) ? name : prefix + name;
-}
-
-function parseParams(doc) {
-  const out = [];
-  // Track the enclosing process: `process foo(...) { … }` namespaces its
-  // params; the anonymous forms (`process { …`, `process(in) { …`) don't.
-  // A `param.*` line is always inside the most recent process header.
-  let process = null;
-  for (let i = 1; i <= doc.lines; i++) {
-    const line = doc.line(i);
-    const named = /^\s*process\s+([A-Za-z_]\w*)/.exec(line.text);
-    if (named) process = named[1];
-    else if (/^\s*process\s*[{(]/.test(line.text)) process = null;
-    const v6 = parseParamLineV6(line);
-    if (v6) {
-      v6.engineName = engineParamName(process, v6.name);
-      out.push(v6);
-      continue;
-    }
-    const v3 = parseParamLineV3(line);
-    if (v3) {
-      v3.engineName = v3.name; // v0.3 `@param` is module-global, never namespaced
-      out.push(v3);
-    }
-  }
-  return out;
-}
-
-// v0.3 `@param name: Kind = default[unit] [range] [smooth=] [taper=]`.
-function parseParamLineV3(line) {
-  const m = PARAM_RE_V3.exec(line.text);
-  if (!m || m[4] === "Bool") return null;
-  const [, g1, name, g3, kind, g5, numStr] = m;
-  const unit = m[7] || "";
-  const valFrom = line.from + g1.length + name.length + g3.length + kind.length + g5.length;
-  const valTo = valFrom + numStr.length;
-  const tokEnd = valTo + unit.length;
-  const def = parseFloat(numStr);
-  const siScale = UNIT_SI[unit] ?? 1;
-  const valueSI = def * siScale;
-  const tail = line.text.slice(tokEnd - line.from);
-  const rng = /\[\s*(-?[0-9.eE+-]+)(kHz|Hz|ms|us|s|dB|rad)?\s*,\s*(-?[0-9.eE+-]+)(kHz|Hz|ms|us|s|dB|rad)?/.exec(tail);
-  let lo, hi;
-  if (rng) {
-    lo = parseFloat(rng[1]) * (UNIT_SI[rng[2] ?? ""] ?? siScale);
-    hi = parseFloat(rng[3]) * (UNIT_SI[rng[4] ?? ""] ?? siScale);
-  } else {
-    const cached = _synthRange.get(name);
-    if (cached) {
-      ({ lo, hi } = cached);
-    } else {
-      lo = 0;
-      hi = valueSI > 0 ? valueSI * 2 : siScale;
-      _synthRange.set(name, { lo, hi });
-    }
-  }
-  const taperLog = /taper\s*=\s*log/.test(tail) && lo > 0;
-  const dotIdx = numStr.indexOf(".");
-  const decimals = (dotIdx < 0 || /[eE]/.test(numStr)) ? 0 : numStr.length - dotIdx - 1;
-  return { name, unit, siScale, valFrom, valTo, tokEnd, value: valueSI, lo, hi, taperLog, decimals, lineFrom: line.from };
-}
-
-// v0.6 `name = param.taper(lo[unit], hi[unit]) default[unit] [|> smooth(...)]`.
-// The knob mounts at the end of the *default* literal (and its unit); a
-// drag rewrites just that literal. Bounds come from the `(lo, hi)` call
-// args; taper from the `param.<taper>` segment. The optional `|> smooth(N)`
-// tail is left alone — the engine already received the smoothing time on
-// build and the knob's job is just to nudge the value.
-function parseParamLineV6(line) {
-  const m = PARAM_RE_V6.exec(line.text);
-  if (!m) return null;
-  const [
-    , leadWs, name, eqAndParam, taper, openParen,
-    loStr, loUnit, comma, hiStr, hiUnit, closeAndGap, defStr, defUnit,
-  ] = m;
-  // step taper → no knob (treat as a Bool-ish stepped param; surface that
-  // later if step continuous params arrive).
-  if (taper === "step") return null;
-  const unit = defUnit || "";
-  const siScale = UNIT_SI[unit] ?? 1;
-  const valueSI = parseFloat(defStr) * siScale;
-
-  const beforeDefault =
-    leadWs.length + name.length + eqAndParam.length + taper.length +
-    openParen.length + loStr.length + (loUnit?.length ?? 0) +
-    comma.length + hiStr.length + (hiUnit?.length ?? 0) + closeAndGap.length;
-  const valFrom = line.from + beforeDefault;
-  const valTo = valFrom + defStr.length;
-  const tokEnd = valTo + (defUnit?.length ?? 0);
-
-  const loSI = parseFloat(loStr) * (UNIT_SI[loUnit ?? ""] ?? siScale);
-  const hiSI = parseFloat(hiStr) * (UNIT_SI[hiUnit ?? ""] ?? siScale);
-  const lo = Math.min(loSI, hiSI);
-  const hi = Math.max(loSI, hiSI);
-  const taperLog = taper === "log" && lo > 0;
-
-  const dotIdx = defStr.indexOf(".");
-  const decimals = (dotIdx < 0 || /[eE]/.test(defStr)) ? 0 : defStr.length - dotIdx - 1;
-  return { name, unit, siScale, valFrom, valTo, tokEnd, value: valueSI, lo, hi, taperLog, decimals, lineFrom: line.from };
-}
-
-// value ⇄ [0,1] knob fraction, honouring a log taper (freq params).
-const paramFrac = (p) =>
-  p.hi === p.lo ? 0
-  : p.taperLog ? Math.log(Math.max(p.value, p.lo) / p.lo) / Math.log(p.hi / p.lo)
-  : (p.value - p.lo) / (p.hi - p.lo);
-const paramValue = (p, f) => {
-  f = Math.min(1, Math.max(0, f));
-  return p.taperLog ? p.lo * Math.pow(p.hi / p.lo, f) : p.lo + f * (p.hi - p.lo);
-};
-// Honour the precision the author wrote into the literal. `540` ⇒ 0
-// decimals, `540.00` ⇒ 2, `1.234` ⇒ 3 — the source declares both the
-// range (via `[lo,hi]`) and the resolution. Uniform width across a
-// drag (`tnum` is on in the editor) keeps the knob from jittering.
-const fmtParam = (v, decimals) => (isFinite(v) ? v.toFixed(decimals) : "0");
-
 // The widget: a tiny knob, mounted as an inline element at the end of
-// each @param value token. The indicator angle is a pure function of
+// each `param` value token. The indicator angle is a pure function of
 // the fraction, so `eq` lets CodeMirror reuse the DOM until the value
 // visibly moves.
 class ParamKnobWidget extends WidgetType {
-  constructor(p) {
+  constructor(p, driven) {
     super();
-    this.name = p.name;
-    this.frac = Math.min(1, Math.max(0, paramFrac(p)));
-    // Carry the line-start position so the drag handler can locate this
-    // specific param instance, not just any param with the same name.
-    // Duplicate param names across voices (e.g. "freq" in drone + kick)
-    // require position-based lookup; name-only find() picks the first match.
-    this.lineFrom = p.lineFrom;
+    this.address = p.address;
+    this.frac = paramFrac(p);
+    this.driven = driven;
   }
   eq(o) {
-    return o.name === this.name && o.lineFrom === this.lineFrom &&
+    return o.address === this.address && o.driven === this.driven &&
            Math.abs(o.frac - this.frac) < 1e-4;
   }
   ignoreEvent() { return true; }
+  turn() { return `translate(-50%, 0) rotate(${(-135 + this.frac * 270).toFixed(1)}deg)`; }
+  // The same knob, turned: its element stays, for the pointer that holds it.
+  updateDOM(dom, view, was) {
+    if (was.address !== this.address || was.driven !== this.driven) return false;
+    dom.querySelector(".ind").style.transform = this.turn();
+    return true;
+  }
   toDOM() {
-    const deg = -135 + this.frac * 270;
     const span = document.createElement("span");
-    span.className = "cm-param-knob";
-    span.title = `${this.name} — drag to set`;
+    span.className = this.driven ? "cm-param-knob driven" : "cm-param-knob";
+    span.title = this.driven
+      ? `${this.address} — a line of the score drives it; delete the line to set it by hand`
+      : `${this.address} — drag to set`;
     span.innerHTML = `
       <span class="ring"></span>
-      <span class="ind" style="transform: translate(-50%, 0) rotate(${deg.toFixed(1)}deg)"></span>
+      <span class="ind" style="transform: ${this.turn()}"></span>
       <span class="dot"></span>`;
-    span.addEventListener("pointerdown", (e) => beginParamDrag(e, this.name, this.lineFrom));
+    if (!this.driven) span.addEventListener("pointerdown", (e) => beginParamDrag(e, this.address));
     return span;
   }
+}
+
+// Knob turns are a control surface, not typing — keep them out of
+// the undo history so one drag isn't dozens of ⌘Z steps. The value
+// is in the text either way; the updateListener still marks dirty.
+function writeKnobs(changes) {
+  editor.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
+}
+
+// What MIDI controllers did to knobs that the engine has turned already: the same in the text.
+// A knob the score drives did not turn, nor did one with no range, and one that is not written has nothing to show.
+function turnedByController(turns) {
+  if (playingFile !== store.get().activeFile) return;
+  const written = writtenKnobs(editor.state), changes = [];
+  for (const [{ address, driven, range, taper }, position] of turns) {
+    if (driven || !range) continue;
+    const [lo, hi] = range;
+    turnedByHand(address, taper === "log" ? lo * (hi / lo) ** position : lo + (hi - lo) * position);
+    const p = written.find((w) => w.address === address);
+    if (!p) continue;
+    const { text, value } = turned(p, position);
+    changes.push({ from: p.valFrom, to: p.valTo, insert: text });
+    handSent.set(address, value);
+  }
+  if (changes.length) writeKnobs(changes);
 }
 
 // Vertical drag → rewrite the literal + push a live set_param. The
 // pointer's y delta from pointerdown sets the new fraction (relative,
 // like a real knob — not a click-to-jump). The param's range stays put
-// across re-parses — declared `[lo,hi]` is fixed text, and a synthesised
-// range is pinned by `_synthRange`.
+// across re-parses — the `(lo, hi)` call args are fixed text that a value
+// rewrite never touches.
 //
-// Identity is anchored by (name, lineFrom) rather than name alone, so that
-// duplicate param names across voices (e.g. "freq" in drone, kick, sub,
-// glass) each get their own knob throw — name-only lookup always hit the
-// first occurrence regardless of which knob was dragged.
-function beginParamDrag(e, name, lineFrom) {
+// The knob is found again by its address on every move: writing the literal
+// shifts everything after it.
+function beginParamDrag(e, address) {
   e.preventDefault();
   e.stopPropagation();
   const knobEl = e.currentTarget;
   knobEl.classList.add("dragging");
-  // Find the param on the exact line the knob was built for. After each
-  // drag-move dispatch the value literal changes length, shifting tokEnd,
-  // but the line-start (lineFrom) is stable as long as no line is inserted
-  // or deleted — which a value rewrite never does.
-  const find = () => parseParams(editor.state.doc).find(
-    (p) => p.name === name && p.lineFrom === lineFrom
-  );
+  const find = () => writtenKnobs(editor.state).find((p) => p.address === address);
   const start = find();
   if (!start) { knobEl.classList.remove("dragging"); return; }
   const y0 = e.clientY;
@@ -1033,53 +990,66 @@ function beginParamDrag(e, name, lineFrom) {
     const p = find();
     if (!p) return;
     const f = Math.min(1, Math.max(0, f0 + (y0 - ev.clientY) * 0.005));
-    const value = paramValue(p, f); // SI (Hz, s, …)
-    // Knob drags are a control surface, not typing — keep them out of
-    // the undo history so one drag isn't dozens of ⌘Z steps. The value
-    // is in the text either way; the updateListener still marks dirty.
-    editor.dispatch({
-      changes: { from: p.valFrom, to: p.valTo, insert: fmtParam(value / p.siScale, p.decimals) },
-      annotations: Transaction.addToHistory.of(false),
-    });
-    if (workletNode) {
-      workletNode.port.postMessage({
-        // `engineName` carries the `<process>_<param>` namespacing the
-        // compiler applies; the bare `name` would miss the engine param.
-        set_param: { name: p.engineName, value },  // already SI — no extra scale
-      });
-    }
+    const { text, value } = turned(p, f);
+    writeKnobs([{ from: p.valFrom, to: p.valTo, insert: text }]);
+    // What plays may be another file.
+    if (playingFile !== store.get().activeFile) return;
+    handSent.set(address, value);
+    core.setParam(address, value);
+    turnedByHand(address, value);
   };
   const up = () => {
     knobEl.classList.remove("dragging");
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
+  // A touch-scroll takeover cancels the pointer without a pointerup — end the
+  // drag instead of leaving it live (values kept changing on the next move).
+  window.addEventListener("pointercancel", up);
 }
 
-// Rebuild the knob widget set whenever the document changes — small
-// docs, one pass, positions always fresh. parseParams walks lines
-// top-down so the ranges are already sorted by offset.
+// Rebuild the knob widget set whenever the document changes, and when a new
+// engine says which knobs its score drives — small docs, one pass, positions
+// always fresh. parseParams walks lines top-down so the ranges are already
+// sorted by offset.
+const engineBuilt = StateEffect.define();
+// The built-in library: the range and taper of a value in its braces, and
+// what completion offers. It is the engine's, so it comes once its code has loaded.
+let library = [];
+wasmOnMainThread().then((m) => {
+  library = JSON.parse(m.library());
+  if (!$("#browse").hidden) renderBrowse();
+  editor?.dispatch({ effects: engineBuilt.of(null) });
+}).catch(() => {});
+const writtenKnobs = (state) => parseParams(state.doc.toString(), library).filter((p) => !p.unset);
 function buildParamKnobs(state) {
-  const widgets = parseParams(state.doc).map((p) =>
-    Decoration.widget({ widget: new ParamKnobWidget(p), side: 1 }).range(p.tokEnd)
-  );
-  return Decoration.set(widgets, true);
+  const knobs = playingFile === store.get().activeFile ? core.manifest?.knobs ?? [] : [];
+  const driven = new Set(knobs.filter((k) => k.driven).map((k) => k.address));
+  return Decoration.set(writtenKnobs(state).map((p) =>
+    Decoration.widget({ widget: new ParamKnobWidget(p, driven.has(p.address)), side: 1 }).range(p.tokEnd)));
 }
 const paramKnobField = StateField.define({
   create: (state) => buildParamKnobs(state),
-  update: (deco, tr) => (tr.docChanged ? buildParamKnobs(tr.state) : deco),
+  update: (deco, tr) => (tr.docChanged || tr.effects.some((e) => e.is(engineBuilt)) ? buildParamKnobs(tr.state) : deco),
   provide: (f) => EditorView.decorations.from(f),
 });
 
+// Right after `{` or `;`, Enter is a new line and not the first name of a list.
+const completeLibrary = ({ state, pos, explicit }) =>
+  !explicit && /[{;]/.test(state.sliceDoc(pos - 1, pos)) ? null : completions(state.doc.toString(), pos, library);
+
 let editor = null;
-// Set while loadIntoEditor() swaps the document programmatically, so the
-// updateListener doesn't mistake a tab switch for a user edit (dirty).
-let loadingProgrammatically = false;
+let newEditorState = null;      // text -> an EditorState of it, with nothing to undo
+const editorStates = new Map(); // file name -> its state while another file is shown: its undo history is in it
 
 function evaluate() {
   if (!editor) return;
+  // ⌘↵ during the boot window (listener wired before loadPatches resolves) has
+  // no active file yet — bail rather than key fileContents on `null`.
+  if (!store.get().activeFile) return;
   const sel = editor.state.selection.main;
   editor.dispatch({ effects: setFlash.of({ from: sel.from, to: sel.to }) });
   setTimeout(() => { if (editor) editor.dispatch({ effects: clearFlash.of(null) }); }, 520);
@@ -1090,8 +1060,31 @@ function evaluate() {
   const name = store.get().activeFile;
   fileContents[name] = src;
   markDirty(name, false);
-  sendHotSwap(src);
+  // Before the first Play, and after the engine has stopped for good, ⌘↵ starts the
+  // audio (the key press is a gesture).
+  if (core.dead) restartEngine();
+  else if (!sendToEngine(src)) startEngine();
   logEvent(`evaluated ${name}`);
+}
+
+// Lay the file out in the canonical form (crates/fugue-compiler/src/fmt.rs). Only white
+// space changes, so nothing is sent to the engine: what plays goes on, and the
+// lit steps follow the edits like any others, through `editsSinceCompile`. The
+// next ⌘↵ swaps in a patch that compiles to the same thing.
+const NOT_FORMATTED = "not formatted";
+async function formatFile() {
+  if (!editor || !store.get().activeFile) return;
+  try {
+    const { format } = await wasmOnMainThread();
+    const src = editor.state.doc.toString();
+    const changes = gapEdits(src, format(src));
+    if (changes.length) editor.dispatch({ changes, userEvent: "format" });
+    if ($("#boot-error-head").textContent === NOT_FORMATTED) hideBootError();
+    logEvent(changes.length ? "formatted" : "already formatted");
+  } catch (err) {
+    showBootError(unwrapErr(err), NOT_FORMATTED);
+    logEvent(NOT_FORMATTED);
+  }
 }
 
 function mountEditor() {
@@ -1099,10 +1092,9 @@ function mountEditor() {
     { key: "Mod-Enter", preventDefault: true, run: () => { evaluate(); return true; } },
     indentWithTab,
   ]);
-  editor = new EditorView({
-    parent: $("#editor-mount"),
-    state: EditorState.create({
-      doc: "",
+  newEditorState = (doc) =>
+    EditorState.create({
+      doc,
       extensions: [
         lineNumbers(),
         highlightActiveLine(),
@@ -1110,52 +1102,72 @@ function mountEditor() {
         drawSelection(),
         history(),
         bracketMatching(),
+        // In the library's order, not the alphabet's: an item's main knobs come first.
+        autocompletion({ override: [completeLibrary], icons: false, compareCompletions: () => 0 }),
         evalKeymap,
         keymap.of([...defaultKeymap, ...historyKeymap]),
         fugueLang,
         syntaxHighlighting(fugueHighlight),
         editorialTheme,
         flashField,
+        noLigaField, // before the step marks, so a lit step stays one box
         patternHlField,
         paramKnobField,
         // Track user edits → file content + dirty dot (outside the
-        // store). A programmatic document swap (tab switch) is skipped.
+        // store). A tab switch sets another state, which is no update.
         // The same listener updates the cursor readout in the editor
         // head — selection changes always fire even when the doc didn't.
         EditorView.updateListener.of((u) => {
-          if (u.docChanged && !loadingProgrammatically) {
+          if (u.docChanged) {
+            followEdit(u.changes);
+            if (u.transactions.some(replacesAll)) fromTop.ask();
             const name = store.get().activeFile;
             fileContents[name] = u.state.doc.toString();
             markDirty(name, true);
-            // Accumulate edits so the engine's byte spans (indexed against
-            // the *compiled* source) still resolve onto the live buffer
-            // before the next eval — e.g. while dragging a @param knob.
-            if (editsSinceCompile) editsSinceCompile = editsSinceCompile.compose(u.changes);
+            dropStaleLink(u.state.doc.toString());
+            showAhead();
           }
-          if (u.docChanged || u.selectionSet) {
-            const head = u.state.selection.main.head;
-            const line = u.state.doc.lineAt(head);
-            const pos = $("#editor-pos");
-            if (pos) pos.textContent = `ln ${line.number} · ${head - line.from + 1}`;
-          }
+          if (u.docChanged || u.selectionSet) showCursor(u.state);
         }),
       ],
-    }),
-  });
+    });
+  editor = new EditorView({ parent: $("#editor-mount"), state: newEditorState("") });
+}
+
+function showCursor(state) {
+  const head = state.selection.main.head;
+  const line = state.doc.lineAt(head);
+  const pos = $("#editor-pos");
+  if (pos) pos.textContent = `ln ${line.number} · ${head - line.from + 1}`;
+}
+
+// Fold EVERY change of what the editor shows, a tab switch too, into the
+// compile→live maps, so the engine's byte spans (indexed against the *compiled*
+// source) still resolve onto the live buffer before the next eval (e.g. while
+// dragging a `param` knob). A change left out would make the next edit's
+// compose() throw a RangeError; a full-doc replace maps cleanly (old spans
+// TrackDel to −1).
+function followEdit(changes) {
+  if (editsSinceCompile) editsSinceCompile = editsSinceCompile.compose(changes);
+  if (editsSincePending) editsSincePending = editsSincePending.compose(changes);
 }
 
 function loadIntoEditor(name) {
+  const was = editor.state, text = fileContents[name] || "";
+  if (mountedFile) editorStates.set(mountedFile, was);
   mountedFile = name;
-  loadingProgrammatically = true;
-  // Re-anchor synthesised knob ranges to the incoming file's authored
-  // values; the next parseParams (triggered by the dispatch) repopulates.
-  _synthRange.clear();
+  const kept = editorStates.get(name);
+  editor.setState(kept?.doc.toString() === text ? kept : newEditorState(text));
+  editorStates.delete(name);
+  followEdit(ChangeSet.of({ from: 0, to: was.doc.length, insert: text }, was.doc.length));
+  // What was lit when the file was left, and its knobs, may be out of date.
+  lastHlKey = null;
   editor.dispatch({
-    changes: { from: 0, to: editor.state.doc.length, insert: fileContents[name] || "" },
-    effects: clearFlash.of(null),
+    effects: [clearFlash.of(null), setPatternHl.of(Decoration.none), engineBuilt.of(null)],
     selection: { anchor: 0 },
   });
-  loadingProgrammatically = false;
+  showCursor(editor.state);
+  dropStaleLink(text);
 }
 
 function markDirty(name, dirty) {
@@ -1165,6 +1177,43 @@ function markDirty(name, dirty) {
   if (tab) tab.classList.toggle("dirty", dirty);
 }
 
+/* ── Kept work ──────────────────────────────────────────────────────────
+   The open files outlive a reload, in this browser's localStorage, which may be
+   refused. Raise KEPT_VERSION when the language changes so that old text no
+   longer builds: text kept by another version is dropped, and the shipped song
+   opens. */
+const KEPT_VERSION = 2;
+const KEPT_KEY = "fugue.files";
+
+function keepWork() {
+  const files = {};
+  // A song as shipped is kept by name, and comes back as it ships then.
+  for (const [name, text] of Object.entries(fileContents)) files[name] = text === songs[name] ? null : text;
+  try {
+    if (Object.values(files).some((text) => text !== null)) {
+      const kept = { version: KEPT_VERSION, active: store.get().activeFile, files, dirty: fileDirty };
+      localStorage.setItem(KEPT_KEY, JSON.stringify(kept));
+    } else {
+      localStorage.removeItem(KEPT_KEY);
+    }
+  } catch {}
+}
+
+// What the last visit left, as {active, files, dirty}; null with nothing to bring back.
+function keptWork() {
+  try {
+    const { version, active, files, dirty } = JSON.parse(localStorage.getItem(KEPT_KEY));
+    if (version !== KEPT_VERSION) return null;
+    for (const name of Object.keys(files)) {
+      files[name] ??= songs[name];
+      if (typeof files[name] !== "string") delete files[name]; // no longer shipped
+    }
+    const [first] = Object.keys(files);
+    if (!first) return null;
+    return { files, dirty: { ...dirty }, active: files[active] === undefined ? first : active };
+  } catch { return null; }
+}
+
 /* ── File tabs ──────────────────────────────────────────────────────── */
 function renderFileTabs() {
   const bar = $("#file-tabs");
@@ -1172,23 +1221,37 @@ function renderFileTabs() {
   const names = Object.keys(fileContents);
   const closable = names.length > 1; // never strip the last tab's only patch
   names.forEach((name, i) => {
-    const tab = document.createElement("button");
+    // A tab is the file's button plus, when it can close, a close button
+    // beside it (a button inside a button is not keyboard-reachable).
+    const tab = document.createElement("div");
     tab.className = "file-tab";
     tab.dataset.file = name;
-    const idx = String(i + 1).padStart(2, "0");
-    tab.innerHTML =
-      `<span class="idx">${idx}</span>` +
-      `<span>${name}</span>` +
-      `<span class="dot" title="unsaved edits"></span>` +
-      (closable ? `<span class="close" title="close">×</span>` : "");
-    tab.addEventListener("click", () => switchFile(name));
-    const x = tab.querySelector(".close");
-    if (x) x.addEventListener("click", (e) => { e.stopPropagation(); closeFile(name); });
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "tab-open";
+    open.innerHTML =
+      `<span class="idx">${String(i + 1).padStart(2, "0")}</span>` +
+      `<span class="tab-name"></span>` +
+      `<span class="dot${fileDirty[name] ? " dirty" : ""}" title="unsaved edits"></span>`;
+    open.querySelector(".tab-name").textContent = name;
+    open.addEventListener("click", () => switchFile(name));
+    tab.appendChild(open);
+    if (closable) {
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "close";
+      x.title = `close ${name}`;
+      x.setAttribute("aria-label", `close ${name}`);
+      x.textContent = "×";
+      x.addEventListener("click", () => closeFile(name));
+      tab.appendChild(x);
+    }
     bar.appendChild(tab);
   });
   const add = document.createElement("button");
   add.className = "tab-add";
   add.title = "new patch";
+  add.setAttribute("aria-label", "new patch");
   add.textContent = "+";
   add.addEventListener("click", newFile);
   bar.appendChild(add);
@@ -1203,19 +1266,24 @@ function switchFile(name) {
   if (name === store.get().activeFile) return;
   // Persist the current editor buffer before swapping it out.
   if (editor && mountedFile) fileContents[mountedFile] = editor.state.doc.toString();
+  // A playing engine is replaced by a fresh one (sendToEngine → load), if the file compiles. The live input
+  // stays in if the new file takes it (refreshPlug lets it go if not), so that it is not asked for at each file.
   store.set({ activeFile: name });
-  // Independent patches: switching tabs hot-swaps the engine to that file.
-  sendHotSwap(fileContents[name] || "");
+  if (!sendToEngine(fileContents[name] || "")) mixerStartsOver();
   logEvent(`switched to ${name}`);
 }
 
 function newFile() {
   let n = 1, name;
   do { name = `untitled-${n}.fugue`; n++; } while (fileContents[name] !== undefined);
-  fileContents[name] = "process { out = sine(220Hz) * 0.2 }\n";
+  addFile(name, NEW_FILE_SOURCE);
+}
+
+function addFile(name, source) {
+  fileContents[name] = source;
   fileDirty[name] = false;
   renderFileTabs();
-  switchFile(name); // persists current buffer, sets active, hot-swaps, loads editor
+  switchFile(name); // keeps the text of the file left, shows this one and loads it
 }
 
 function closeFile(name) {
@@ -1226,6 +1294,7 @@ function closeFile(name) {
   const idx = list.indexOf(name);
   delete fileContents[name];
   delete fileDirty[name];
+  editorStates.delete(name);
   if (mountedFile === name) mountedFile = null; // so switchFile won't re-persist a deleted file
   renderFileTabs();
   if (wasActive) {
@@ -1237,7 +1306,7 @@ function closeFile(name) {
 }
 
 /* ───────────────────────────────────────────────────────────────────
-   Mixer — one strip per voice + a master strip. Each strip owns a VU
+   Mixer — one strip per process + a master strip. Each strip owns a VU
    meter, a rotary gain knob, mute/solo, and a dBFS readout. Strip state
    is read/written through the store; `channels` holds DOM refs + scratch.
    ─────────────────────────────────────────────────────────────────── */
@@ -1272,7 +1341,7 @@ function makeStrip(name, idx, isMaster) {
   strip.innerHTML = `
     <div class="idx">${idx}</div>
     <div class="label">
-      <span class="key">${name}</span>
+      <span class="key">${isMaster ? "master" : name}</span>
     </div>
     <div class="gain-slider">
       <div class="track">
@@ -1283,7 +1352,7 @@ function makeStrip(name, idx, isMaster) {
     </div>
     <div class="ms-buttons">
       <button class="mute" title="mute">M</button>
-      <button class="solo" title="solo">S</button>
+      ${isMaster ? '<span class="clip-lamp">CLIP</span>' : '<button class="solo" title="solo">S</button>'}
       ${!isMaster && store.get().armable.has(name)
         ? '<button class="arm" title="live MIDI — off → override → MIDI-only" aria-label="arm for MIDI keyboard"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11.2 16.4V5.2c2.7.45 4.6 1.95 4.6 4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="8.5" cy="16.6" rx="3.1" ry="2.4" fill="currentColor" transform="rotate(-22 8.5 16.6)"/></svg></button>'
         : ""}
@@ -1301,9 +1370,10 @@ function makeStrip(name, idx, isMaster) {
     readout: strip.querySelector(".db-readout"),
     muteBtn: strip.querySelector(".mute"),
     soloBtn: strip.querySelector(".solo"),
+    clipLamp: strip.querySelector(".clip-lamp"),
     armBtn: strip.querySelector(".arm"),
     peakHold: 0, peakHoldT: 0,
-    rmsBallistic: 0, peakBallistic: 0, lastFrame: 0,
+    rmsBallistic: 0, lastFrame: 0,
   };
   channels[name] = rec;
 
@@ -1314,27 +1384,33 @@ function makeStrip(name, idx, isMaster) {
     // hardware fader, not picking pixels from a moving target. A page
     // reflow mid-drag would be misery either way.
     const rect = track.getBoundingClientRect();
+    // A mouse takes the handle to where it is pressed. A finger moves it by its
+    // drag: it may have come down here to scroll the panel.
+    const touch = e.pointerType === "touch";
+    const gain = store.get().voices[name].gain;
+    const from = touch ? handlePct(gain) / 100 - (e.clientX - rect.left) / rect.width : 0;
     const apply = (clientX) => {
-      setVoice(name, { gain: faderToGain((clientX - rect.left) / rect.width) });
+      setVoice(name, { gain: faderToGain((clientX - rect.left) / rect.width + from) });
     };
-    apply(e.clientX);
+    if (!touch) apply(e.clientX);
     const move = (ev) => apply(ev.clientX);
-    const up = () => {
+    const up = (ev) => {
+      if (touch && ev.type === "pointercancel") setVoice(name, { gain }); // it was a scroll
       slider.classList.remove("dragging");
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    // Touch-scroll takeover cancels the pointer with no pointerup — end the drag.
+    window.addEventListener("pointercancel", up);
   });
   rec.muteBtn.addEventListener("click", () =>
     setVoice(name, { mute: !store.get().voices[name].mute }));
-  rec.soloBtn.addEventListener("click", () =>
+  rec.soloBtn?.addEventListener("click", () =>
     setVoice(name, { solo: !store.get().voices[name].solo }));
   rec.armBtn?.addEventListener("click", () => toggleArm(name));
-  // Master has no engine-side solo concept; the button stays for parity
-  // but is inert (master solo is never read).
-  if (isMaster) rec.soloBtn.disabled = true;
   return strip;
 }
 
@@ -1344,7 +1420,7 @@ function buildMixer(names) {
   for (const k of Object.keys(channels)) delete channels[k];
   names.forEach((name, i) =>
     list.appendChild(makeStrip(name, String(i + 1).padStart(2, "0"), false)));
-  list.appendChild(makeStrip("master", "M", true));
+  list.appendChild(makeStrip(MASTER, "M", true));
   syncUI(store.get());
 }
 
@@ -1381,8 +1457,9 @@ const specDisp = new Float32Array(SPEC_PTS);
 const specPeakDisp = new Float32Array(SPEC_PTS);
 
 function analyzeSpectrum(s) {
+  const analyser = core.analyser;
   analyser.getFloatFrequencyData(freqData);            // dB per linear bin
-  const binHz = audioCtx.sampleRate / analyser.fftSize;
+  const binHz = core.audioCtx.sampleRate / analyser.fftSize;
   const alpha = s.specInteg <= 0 ? 1 : 1 - Math.exp(-16.7 / s.specInteg);
   for (let p = 0; p < SPEC_PTS; p++) {
     const bin = Math.min(freqData.length - 1, Math.max(0, Math.round(specFreqs[p] / binHz)));
@@ -1461,7 +1538,7 @@ function drawScope(s) {
   for (let k = 1; k < timeData.length - 1; k++) {
     if (timeData[k - 1] < 0 && timeData[k] >= 0) { t0 = k; break; }
   }
-  const want = Math.round(audioCtx.sampleRate * s.scopeWindow / 1000);
+  const want = Math.round(core.audioCtx.sampleRate * s.scopeWindow / 1000);
   const span = Math.max(2, Math.min(want, timeData.length - t0 - 1));
   const N = 420;
   const pts = [];
@@ -1503,9 +1580,12 @@ function bindCtl(elId, key, lo, hi, step) {
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    // Touch-scroll takeover cancels the pointer with no pointerup — end the drag.
+    window.addEventListener("pointercancel", up);
   });
 }
 
@@ -1517,7 +1597,12 @@ function syncUI(s) {
   // file tabs + editor
   document.querySelectorAll(".file-tab").forEach((t) =>
     t.classList.toggle("active", t.dataset.file === s.activeFile));
-  if (s.activeFile && s.activeFile !== mountedFile && editor) loadIntoEditor(s.activeFile);
+  if (s.activeFile && s.activeFile !== mountedFile && editor) {
+    loadIntoEditor(s.activeFile);
+    // On a phone the tabs are wider than their row.
+    document.querySelector(".file-tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  markOpenSong();
 
   // figure header
   document.querySelectorAll(".fig-tab").forEach((b) =>
@@ -1538,11 +1623,20 @@ function syncUI(s) {
   // The Eng status dot is driven straight from the store, so pause /
   // resume / error / learn-open all stay honest — store.set is the single
   // source of truth (no scattered setEngineState() calls to forget).
-  setEngineState(s.engineState, running ? "running" : s.engineState === "error" ? "err" : "idle");
-  $("#play").classList.toggle("on", running);
+  setEngineState(s.engineState === "error" && playsOn() ? `error · ${playsOn()}` : s.engineState, running ? "running" : s.engineState === "error" ? "err" : "idle");
+  // The button says what sounds, not whether the last edit compiled.
+  const loading = s.engineState === "loading";
+  const sounds = running || (s.engineState === "error" && core.sounding);
+  const play = $("#play");
+  play.classList.toggle("on", sounds);
+  play.classList.toggle("loading", loading);
+  play.title = loading ? "Loading…" : sounds ? "Pause" : "Play";
+  play.setAttribute("aria-busy", String(loading));
+  refreshPlug();
+  showAhead();
   // The play button is icon-only; rewrite just the glyph (play ⇄ pause).
   const glyph = $("#play-glyph");
-  if (glyph) glyph.innerHTML = running
+  if (glyph) glyph.innerHTML = sounds
     ? `<svg width="15" height="15" viewBox="0 0 14 14" fill="none"><rect x="3" y="2" width="3" height="10" fill="currentColor"/><rect x="8" y="2" width="3" height="10" fill="currentColor"/></svg>`
     : `<svg width="15" height="15" viewBox="0 0 14 14" fill="none"><polygon points="3,2 12,7 3,12" fill="currentColor"/></svg>`;
   // Record → bounce: the dot breathes while an offline WAV render runs.
@@ -1553,7 +1647,7 @@ function syncUI(s) {
   // Once the engine has started for the first time, the splash hint and
   // the pulsing call-to-action are no longer needed; keep them off for
   // the rest of the session even if the user hits stop.
-  if (running || s.engineState === "paused") {
+  if (running || s.engineState === "paused" || s.engineState === "muted") {
     $("#play").classList.remove("idle");
   }
 
@@ -1562,7 +1656,7 @@ function syncUI(s) {
     const v = s.voices[rec.name];
     if (!v) return;
     rec.muteBtn.classList.toggle("on", v.mute);
-    rec.soloBtn.classList.toggle("on", v.solo);
+    rec.soloBtn?.classList.toggle("on", v.solo);
     rec.el.classList.toggle("muted", v.mute);
     renderHandle(rec);
   });
@@ -1575,28 +1669,39 @@ function syncUI(s) {
 }
 store.subscribe(syncUI);
 
+// The hot-swap buttons are lit while the text is not what plays. Before anything
+// plays, or once the audio has stopped, Play is the thing to press.
+const hotSwapButtons = [$("#update-btn"), $("#hotswap-m")].map((el) => ({ el, title: el.title }));
+function showAhead() {
+  const ahead = !!editor && !!core.manifest && !core.dead
+    && editor.state.doc.toString() !== engineSource;
+  for (const { el, title } of hotSwapButtons) {
+    if (el.classList.toggle("ahead", ahead)) el.setAttribute("aria-description", "the text has changed");
+    else el.removeAttribute("aria-description");
+    el.title = ahead ? "The text has changed. Hot-swap to hear it — ⌘↵, or Ctrl+Enter" : title;
+  }
+}
+
 /* ───────────────────────────────────────────────────────────────────
-   Animation loop — per-frame render scratch only: VU meters, knob
-   live-rings, and the active figure.
+   Animation loop — per-frame render scratch only: the meters, the
+   active figure, the pattern-step highlight and the load readout.
    ─────────────────────────────────────────────────────────────────── */
-// VU-ish ballistics for the RMS bar: asymmetric one-pole, a touch quicker
-// than classical 300/300 so percussion doesn't read sluggish. The peak
-// ballistic feeds the dBFS readout text only (the position dot below
-// keeps its own hold+decay); fast attack, classic PPM-style 1.5 s release.
+// Ballistics for the RMS bar and the dB readout: a one-pole with a 50 ms
+// attack and a 200 ms release, quicker than a classic 300/300 VU so
+// percussion does not read sluggish. The peak tick holds 800 ms, then falls.
 const VU_TAU_ATTACK_MS = 50;
 const VU_TAU_RELEASE_MS = 200;
-const PEAK_TAU_RELEASE_MS = 100;
 
 function meterStrip(rec, rms, peak) {
   const now = performance.now();
-  // First frame: lastFrame=0 → large dt → α≈1 → snap to target (correct).
+  // First frame: lastFrame=0 (falsy) → seed dt at a nominal 16 ms (~one 60 Hz
+  // frame) so the one-pole starts smoothing from the first reading rather than
+  // taking a giant first step.
   const dt = rec.lastFrame ? now - rec.lastFrame : 16;
   rec.lastFrame = now;
 
   const tauRms = rms > rec.rmsBallistic ? VU_TAU_ATTACK_MS : VU_TAU_RELEASE_MS;
   rec.rmsBallistic += (1 - Math.exp(-dt / tauRms)) * (rms - rec.rmsBallistic);
-  if (peak > rec.peakBallistic) rec.peakBallistic = peak;
-  else rec.peakBallistic += (1 - Math.exp(-dt / PEAK_TAU_RELEASE_MS)) * (peak - rec.peakBallistic);
 
   const rmsPct = Math.min(100, rec.rmsBallistic * 140);
   const peakPct = Math.min(100, peak * 140);
@@ -1607,6 +1712,17 @@ function meterStrip(rec, rms, peak) {
   if (rec.slider) rec.slider.classList.toggle("clip", peak >= 0.99);
   return rmsPct;
 }
+
+// The master's CLIP lamp: lit while the limiter turns the speakers down (the
+// song at the master fader's level is near −1 dBTP or over), and for a moment after,
+// so that a single hit is seen. The meter beside it stays the unlimited level.
+const CLIP_HOLD_MS = 1000;
+function clipLamp(lamp) {
+  const { db, at } = core.limited ?? { at: -Infinity };
+  const lit = performance.now() - at < CLIP_HOLD_MS;
+  lamp.classList.toggle("on", lit);
+  lamp.title = lit ? `too loud: the limiter took off ${db.toFixed(1)} dB` : "lights when the limiter holds the level down";
+}
 function dbfs(lin) {
   if (lin <= 0.0001) return "−∞";
   const db = 20 * Math.log10(lin);
@@ -1615,94 +1731,92 @@ function dbfs(lin) {
 
 // ── Pattern-step highlight: engine-span → editor-position mapping ─────
 //
-// The worklet's active-span tap gives UTF-8 *byte* offsets into the source
-// the engine *compiled*. Two coordinate gaps separate that from a
-// CodeMirror document position:
-//   1. Encoding — CodeMirror indexes in UTF-16 code units. submerged.fugue's
-//      comment rules (─) and em-dashes (—) drift bytes vs. units by ~900.
-//   2. Staleness — the offsets are against the compiled source, but the
-//      live buffer runs ahead of it: a @param-knob drag rewrites a numeric
-//      literal (shifting every later offset) without re-evaluating.
-// `engineByteToChar` closes gap 1; `editsSinceCompile` (a ChangeSet of every
-// edit since the compile) closes gap 2. Neither depends on `fileDirty` — the
-// mapping is exact whether or not the buffer has unsaved edits.
+// steps.js gives character ranges in the source the engine *compiled*. The
+// live buffer runs ahead of it: a `param` knob's drag rewrites a numeric literal
+// (shifting every later offset) without re-evaluating. `editsSinceCompile` (a
+// ChangeSet of every edit since the compile) closes that gap, whether or not
+// the buffer has unsaved edits.
 let engineSource = "";        // exact source string the engine last compiled
-let engineByteToChar = null;  // Uint32Array: UTF-8 byte offset → UTF-16 index
+let steps = null;             // Steps over engineSource, once its engine is built
 let editsSinceCompile = null; // ChangeSet: engineSource → current editor doc
 let pendingEngineSource = ""; // source sent to the worklet, promoted on ack
-
-function buildByteToChar(str) {
-  const bytes = new TextEncoder().encode(str);
-  const map = new Uint32Array(bytes.length + 1);
-  let ci = 0;
-  for (let bi = 0; bi < bytes.length; ) {
-    const b = bytes[bi];
-    const len = b < 0x80 ? 1 : b < 0xe0 ? 2 : b < 0xf0 ? 3 : 4;
-    for (let k = 0; k < len && bi + k < bytes.length; k++) map[bi + k] = ci;
-    ci += len === 4 ? 2 : 1; // astral chars are a UTF-16 surrogate pair
-    bi += len;
-  }
-  map[bytes.length] = ci;
-  return map;
-}
+// ChangeSet: pendingEngineSource → current editor doc. Reset to identity at
+// every send; becomes editsSinceCompile on ack, so a build that lands while
+// the user is typing keeps the highlight aligned instead of resetting to empty.
+let editsSincePending = null;
 
 // Adopt the source the worklet just acked as the highlight's coordinate
-// frame: rebuild the byte→char map and reset edit tracking to empty (the
-// buffer now matches the engine again).
+// frame, build its steps, and reset edit tracking to empty (the buffer now
+// matches the engine again).
 function promoteEngineSource() {
   engineSource = pendingEngineSource;
-  engineByteToChar = buildByteToChar(engineSource);
-  editsSinceCompile = ChangeSet.empty(engineSource.length);
-  // Any spans we still hold are against the *old* coordinate frame (the new
-  // engine hasn't tapped through its commit yet), so a queued pre-swap `active`
-  // would map wrong for one frame against the new map. Drop them; the new
-  // engine's first tap repaints within ~16 ms.
-  latestActive = null;
+  // Adopt the edits typed since this source was SENT, so a build that lands
+  // mid-typing keeps the highlight aligned. With TWO swaps in flight the first
+  // ack already consumed editsSincePending (→ null); the second ack must keep
+  // the still-live editsSinceCompile — same engineSource, and its newLength
+  // already tracks the live doc — rather than reset to empty(engineSource.length),
+  // whose newLength ≠ the edited doc would make the next keystroke's compose()
+  // throw a RangeError. Final fallback is identity for the first-ever build.
+  editsSinceCompile = editsSincePending || editsSinceCompile || ChangeSet.empty(engineSource.length);
+  editsSincePending = null;
   lastHlKey = null; // force the next frame to re-dispatch the highlight
+  buildSteps(engineSource);
 }
 
-// Pattern-step highlight — driven by the worklet's active-span tap (a flat,
-// packed, byte-span-deduped list of the sounding atoms). Re-decorates only on
-// an actual change (a few times a second at most); `lastHlKey = null` forces a
-// re-dispatch on the next frame.
+// The playing source built a second time, on the main thread: the highlight
+// asks it which steps are due, since the worklet's engine may not allocate.
+async function buildSteps(src) {
+  dropSteps();
+  try {
+    const { Engine } = await wasmOnMainThread();
+    // Another source was taken up, or this one built, while the wasm loaded.
+    if (steps || src !== engineSource) return;
+    steps = new Steps(new Engine(src), src, SAMPLE_RATE);
+  } catch (err) {
+    console.warn(`fugue: no step highlight: ${unwrapErr(err)}`);
+  }
+}
+
+function dropSteps() {
+  steps?.free();
+  steps = null;
+}
+
+// Pattern-step highlight — what is lit under the worklet's playhead.
+// Re-decorates only on an actual change (a few times a second at most); the
+// pulses are CSS variables on the editor's mount, which CodeMirror does not
+// watch (it does the lines themselves).
+// `lastHlKey = null` forces a re-dispatch on the next frame.
 let lastHlKey = null;
 function updatePatternHighlight() {
   if (!editor) return;
   // "error" is a hot-swap compile failure: the *old* engine keeps playing, and
   // its spans still map onto the live buffer via `editsSinceCompile`, so keep
-  // tracking it. (With no engine at all the `latestActive` guard below keeps it
+  // tracking it. (With no engine at all the `steps` guard below keeps it
   // dark.) Only a real stop — "paused" — blanks the highlight.
   const st = store.get().engineState;
   const running = st === "running" || st === "error";
   let ranges = [];
-  if (running && latestActive && engineByteToChar && editsSinceCompile) {
-    const map = engineByteToChar;
+  if (running && steps && core.tap && editsSinceCompile) {
     const docLen = editor.state.doc.length;
-    // `latestActive` is a flat, packed list of [start,end] byte pairs — one per
-    // sounding atom across all voices (a chord-name lights once). No rest
-    // sentinels; only real atoms are packed.
-    for (let i = 0; i + 1 < latestActive.length; i += 2) {
-      const fromB = latestActive[i], toB = latestActive[i + 1];
-      // A span past the compiled source is a stale tap from mid hot-swap — skip.
-      if (fromB >= toB || toB >= map.length) continue;
-      // byte → UTF-16 offset in the compiled source → live-doc position,
-      // mapped through every edit since that compile. `TrackDel` returns
-      // -1 when the atom itself was edited away.
-      const from = editsSinceCompile.mapPos(map[fromB], 1, MapMode.TrackDel);
-      const to = editsSinceCompile.mapPos(map[toB], -1, MapMode.TrackDel);
-      if (from < 0 || to < 0 || from >= to || to > docLen) continue;
-      ranges.push([from, to]);
+    for (const [slot, level] of steps.levels(core.tap)) {
+      $("#editor-mount").style.setProperty(`--pulse-${slot}`, level.toFixed(3));
     }
-    // Sort by (from, to) for CodeMirror's RangeSet. The engine already dedups
-    // by byte-span, so no JS dedup pass is needed (and overlapping marks are
-    // harmless if an in-flight edit ever maps two spans to one doc range).
-    ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    for (const [a, b, how] of steps.at(core.tap)) {
+      // Compiled source → live-doc position, mapped through every edit since
+      // that compile. `TrackDel` returns -1 when the step itself was edited
+      // away.
+      const from = editsSinceCompile.mapPos(a, 1, MapMode.TrackDel);
+      const to = editsSinceCompile.mapPos(b, -1, MapMode.TrackDel);
+      if (from < 0 || to < 0 || from >= to || to > docLen) continue;
+      ranges.push([from, to, how]);
+    }
   }
-  const key = ranges.map((r) => r[0] + ":" + r[1]).join("|");
+  const key = ranges.map((r) => r.join(":")).join("|");
   if (key === lastHlKey) return; // no boundary crossed — nothing to do
   lastHlKey = key;
   const deco = ranges.length
-    ? Decoration.set(ranges.map(([f, t]) => patternHlMark.range(f, t)))
+    ? Decoration.set(ranges.map(([f, t, how]) => patternHlMark(how).range(f, t)))
     : Decoration.none;
   editor.dispatch({ effects: setPatternHl.of(deco) });
 }
@@ -1730,39 +1844,35 @@ function renderLoad() {
 // per-frame redraw is wasted work, so skip it (audio is untouched). The
 // editor's pattern highlight and the status load readout stay live.
 const mqMobile = matchMedia("(max-width: 900px)");
+mqMobile.addEventListener("change", refreshTuner);
+document.addEventListener("visibilitychange", refreshTuner);
 
 function frame() {
   const s = store.get();
-  const order = s.voiceOrder;
   const panelsVisible = !(mqMobile.matches && s.mview === "code");
 
-  // Per-voice strips, fed by the worklet's {levels} push. Layout:
-  // [peak0,rms0, peak1,rms1, …, peakMaster,rmsMaster].
-  if (panelsVisible && latestLevels && order.length) {
-    order.forEach((name, i) => {
-      const rec = channels[name];
-      if (!rec) return;
-      const peak = latestLevels[2 * i] || 0;
-      const rms = latestLevels[2 * i + 1] || 0;
-      meterStrip(rec, rms, peak);
+  // The strips, from the worklet's tap (the master pair is at 2 and 3). With
+  // nothing sounding they fall to silence; just after a build, whose first tap is
+  // on its way, they wait.
+  const tap = core.sounding ? core.tap : null;
+  if (panelsVisible && (tap || !core.sounding)) {
+    for (const rec of Object.values(channels)) {
+      const slot = rec.isMaster ? 2 : core.manifest?.voices.find((v) => v.address === rec.name)?.slot;
+      const heard = tap && slot !== undefined;
+      meterStrip(rec, heard ? tap[slot + 1] : 0, heard ? tap[slot] : 0);
       rec.readout.innerHTML = `<span class="neg">${dbfs(rec.rmsBallistic)}</span>`;
-    });
-    const mrec = channels.master;
-    if (mrec) {
-      const mPeak = latestLevels[2 * order.length] || 0;
-      const mRms = latestLevels[2 * order.length + 1] || 0;
-      meterStrip(mrec, mRms, mPeak);
-      mrec.readout.innerHTML = `<span class="neg">${dbfs(mrec.rmsBallistic)}</span>`;
     }
   }
 
+  if (panelsVisible && channels[MASTER]) clipLamp(channels[MASTER].clipLamp);
+
   // Active figure — Hold gates the analysis (data capture), not the redraw.
-  if (panelsVisible && analyser) {
+  if (panelsVisible && core.analyser) {
     if (s.figTab === "spectrum") {
       if (!s.frozen) analyzeSpectrum(s);
       drawSpectrum(s);
     } else if (s.figTab === "scope") {
-      if (!s.frozen) analyser.getFloatTimeDomainData(timeData);
+      if (!s.frozen) core.analyser.getFloatTimeDomainData(timeData);
       drawScope(s);
     }
   }
@@ -1787,17 +1897,23 @@ function frame() {
 // One source of truth, re-applied whenever either input changes.
 let currentAccent = "#ff551d";
 let currentTheme = "light";
+// Cobalt is 2.0 : 1 on the dark page and 1.6 : 1 on its status bar; this one is
+// 5.7 : 1 and 4.6 : 1 (WCAG 2 luminance; small text needs 4.5 : 1).
+const ON_DARK = { "#0a2bd6": "#6f86ff" };
+const accentOn = (theme) => (theme === "dark" && ON_DARK[currentAccent]) || currentAccent;
 function applyAccentVars() {
-  document.body.style.setProperty("--signal", currentAccent);
-  document.body.style.setProperty("--signal-deep", shadeHex(currentAccent, -0.22));
+  const signal = accentOn(currentTheme);
+  document.body.style.setProperty("--signal", signal);
+  document.body.style.setProperty("--signal-on-dark", accentOn("dark")); // the status bar is dark in both themes
+  document.body.style.setProperty("--signal-deep", shadeHex(signal, -0.22));
   // Dark theme wants a *dark* tint of the accent for highlight backings;
   // light theme wants a *light* tint. Same code path either way.
   const softAmt = currentTheme === "dark" ? -0.72 : 0.6;
-  document.body.style.setProperty("--signal-soft", shadeHex(currentAccent, softAmt));
+  document.body.style.setProperty("--signal-soft", shadeHex(signal, softAmt));
   // Text-selection wash — a translucent accent that rides in front of the text
   // (see the `.cm-selectionLayer` rule). Translucent, so one alpha reads on
   // both grounds; tracks the accent picker like every other signal var.
-  document.body.style.setProperty("--signal-sel", rgbaHex(currentAccent, 0.3));
+  document.body.style.setProperty("--signal-sel", rgbaHex(signal, 0.3));
 }
 
 function bindThemeToggle() {
@@ -1818,7 +1934,7 @@ function bindThemeToggle() {
   sheetBtns.forEach((b) => b.addEventListener("click", () => apply(b.dataset.theme)));
 }
 
-// hex + amt (-1..1) → tinted hex. Same shape as the design's `shade`.
+// hex + amt (-1..1) → tinted hex.
 function shadeHex(hex, amt) {
   const h = hex.replace("#", "");
   const n = parseInt(h, 16);
@@ -1872,11 +1988,15 @@ function bindMobileChrome() {
   document.querySelectorAll(".sheet-act").forEach((b) =>
     b.addEventListener("click", () => {
       const act = b.dataset.act;
-      if (act === "learn") $("#learn-btn")?.click();
-      else if (act === "ref") $("#cheat-btn")?.click();
+      if (act === "ref") $("#cheat-btn")?.click();
+      else if (act === "browse") $("#browse-btn").click();
       else if (act === "share") shareCurrentPatch();
+      else if (act === "update") evaluate();
+      else if (act === "format") formatFile();
       closeSheet();
     }));
+  // The sheet's Learn link opens the modal, like the chrome's.
+  $("#sheet-nav [data-page=learn]")?.addEventListener("click", closeSheet);
 
   // Mobile hot-swap — the touch equivalent of ⌘↵ (evaluate flashes the doc).
   $("#hotswap-m")?.addEventListener("click", () => evaluate());
@@ -1887,13 +2007,14 @@ function bindZen() {
   const setZen = (on) => {
     document.body.classList.toggle("zen", on);
     btn.title = on ? "Exit zen (Esc)" : "Zen mode (Esc to exit)";
-    // The "Ref" button is hidden in zen, so close the drawer too — it must not
-    // be stranded open behind hidden chrome.
-    if (on) { const d = $("#cheat-drawer"); if (d) d.hidden = true; }
+    // The drawers' buttons are hidden in zen, so close the drawers too: neither
+    // must be stranded open behind hidden chrome.
+    if (on) { $("#cheat-close").click(); closeBrowse(); }
   };
   btn.addEventListener("click", () => setZen(!document.body.classList.contains("zen")));
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && document.body.classList.contains("zen")) {
+    // Not one that closed the editor's completion list.
+    if (e.key === "Escape" && !e.defaultPrevented && document.body.classList.contains("zen")) {
       setZen(false);
     }
   });
@@ -1908,11 +2029,14 @@ function bindZen() {
    post {type:"fugue-learn-stop"} back so it suspends when closed from here.
    ─────────────────────────────────────────────────────────────────── */
 function bindLearn() {
-  const btn = $("#learn-btn");
+  const btn = $("#site-nav [data-page=learn]");
   const overlay = $("#learn-overlay");
   const frame = $("#learn-frame");
   if (!btn || !overlay || !frame) return;
+  btn.id = "learn-btn";
   let wasRunning = false;
+  // Where nothing was built, nothing pauses, and the state goes on saying why.
+  const wait = () => { if (core.sounding) store.set({ engineState: "paused" }); core.suspend(); };
 
   const open = () => {
     if (!overlay.hidden) return;
@@ -1921,12 +2045,17 @@ function bindLearn() {
     // Reopen (the iframe is lazy-loaded once and persists): postMessage, since
     // the theme may have changed while it was closed.
     if (!frame.getAttribute("src")) {
-      frame.src = `learn/index.html?modal=1&theme=${currentTheme}&accent=${encodeURIComponent(currentAccent)}`;
+      frame.src = `learn/index.html?modal=1&theme=${currentTheme}&accent=${encodeURIComponent(accentOn(currentTheme))}`;
     } else {
-      try { frame.contentWindow.postMessage({ type: "fugue-theme", theme: currentTheme, accent: currentAccent }, "*"); } catch {}
+      try { frame.contentWindow.postMessage({ type: "fugue-theme", theme: currentTheme, accent: accentOn(currentTheme) }, "*"); } catch {}
     }
-    wasRunning = !!(audioCtx && audioCtx.state === "running");
-    if (wasRunning) { audioCtx.suspend(); store.set({ engineState: "paused" }); }
+    wasRunning = core.running && !core.muted;
+    if (wasRunning) wait();
+    core.starting?.then(() => { // it was loading: it waits as soon as it is there
+      if (overlay.hidden || !core.started) return;
+      wasRunning = true;
+      wait();
+    }, () => {});
     overlay.hidden = false;
     requestAnimationFrame(() => { try { frame.contentWindow.focus(); } catch {} });
   };
@@ -1934,12 +2063,20 @@ function bindLearn() {
     if (overlay.hidden) return;
     overlay.hidden = true;
     try { frame.contentWindow.postMessage({ type: "fugue-learn-stop" }, "*"); } catch {}
-    if (wasRunning && audioCtx) { audioCtx.resume(); store.set({ engineState: "running" }); }
+    if (wasRunning && core.started) core.resume().catch(() => {}); // onState says when it sounds
     wasRunning = false;
     btn.focus();
   };
 
-  btn.addEventListener("click", open);
+  // The Learn links (chrome and sheet) open the modal; a modified click
+  // (new tab, new window) still follows the link to the standalone page.
+  for (const link of document.querySelectorAll("[data-page=learn]")) {
+    link.addEventListener("click", (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+      e.preventDefault();
+      open();
+    });
+  }
   // Click the scrim (outside the centered frame) to dismiss.
   overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !overlay.hidden) close(); });
@@ -1953,17 +2090,16 @@ function bindLearn() {
    playing* patch to a downloadable 16-bit WAV. Reuses the main-thread
    wasm `Engine` (already inited for the version pill): a fresh engine
    renders from t=0 — a clean downbeat, a seamless loop — faster than
-   realtime, so the live worklet keeps playing untouched. Knob values
-   already ride in the source text (the inline @param knobs rewrite the
-   literal on drag); only mixer state (gain/mute/solo + master) lives
-   outside it, so we replay that onto the fresh engine.
+   realtime, so the live worklet keeps playing untouched. The source is
+   the one that plays; the knobs turned since it was sent and the mixer
+   (gain/mute/solo + master) are not in it, so we replay them onto the
+   fresh engine.
 
    This is an export bounce, not a live take — it captures current knob
-   *values*, not their movement. Live performance-capture is deferred; it
-   would share encodeWav16 + downloadWav below.
+   *values*, not their movement.
    ─────────────────────────────────────────────────────────────────── */
 
-// Replay the mixer (per-voice gain/mute/solo) onto a fresh offline engine
+// Replay the mixer (per-process gain/mute/solo) onto a fresh offline engine
 // — mirrors replayMixer()'s worklet path, but drives the Engine directly.
 function replayMixerTo(eng) {
   const s = store.get();
@@ -1976,30 +2112,13 @@ function replayMixerTo(eng) {
   });
 }
 
-// Interleave two channels into a 16-bit PCM stereo WAV Blob. Samples are
-// clipped to [-1, 1] before quantising (the DAC clips anyway); no dither.
-function encodeWav16(left, right, sampleRate) {
-  const frames = left.length;
-  const dataBytes = frames * 2 * 2; // 2 channels · 16-bit
-  const buf = new ArrayBuffer(44 + dataBytes);
-  const dv = new DataView(buf);
-  const tag = (off, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(off + i, str.charCodeAt(i)); };
-  tag(0, "RIFF"); dv.setUint32(4, 36 + dataBytes, true); tag(8, "WAVE");
-  tag(12, "fmt "); dv.setUint32(16, 16, true);
-  dv.setUint16(20, 1, true); dv.setUint16(22, 2, true);          // PCM, stereo
-  dv.setUint32(24, sampleRate, true);
-  dv.setUint32(28, sampleRate * 4, true);                        // byte rate (2ch · 2B)
-  dv.setUint16(32, 4, true); dv.setUint16(34, 16, true);         // block align, bit depth
-  tag(36, "data"); dv.setUint32(40, dataBytes, true);
-  let off = 44;
-  for (let i = 0; i < frames; i++) {
-    for (const ch of [left, right]) {
-      const x = Math.max(-1, Math.min(1, ch[i]));
-      dv.setInt16(off, x < 0 ? x * 0x8000 : x * 0x7fff, true);
-      off += 2;
-    }
+// Replay `knobs`, [address, value] each, onto a fresh offline engine: before its
+// first sample a knob is there at once. One that the engine that plays refused, or
+// does not have yet, this one refuses too.
+function replayKnobsTo(eng, knobs) {
+  for (const [address, value] of knobs) {
+    try { eng.set_param(address, value); } catch {}
   }
-  return new Blob([buf], { type: "audio/wav" });
 }
 
 // Object-URL download of a Blob under `name`.
@@ -2014,68 +2133,69 @@ function downloadWav(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// Render `seconds` of the currently-playing patch to a WAV and download.
-// Off the audio path: a fresh Engine renders deterministically from t=0,
-// chunked with yields so a long bounce neither janks the UI nor freezes
-// the "rendering" breath.
+const TOO_LONG = "too long to bounce";
+
+// Why `bars` of `framesPerBar` are refused, or null: a file past WAV_LIMIT would
+// take the tab down on a small device.
+function tooLong(bars, framesPerBar) {
+  const bytes = (n) => wavBytes(Math.round(n * framesPerBar));
+  if (bytes(bars) <= WAV_LIMIT) return null;
+  const mb = (n) => `${Math.ceil(n / 2 ** 20)} MB`, some = (n) => `${n} bar${n === 1 ? "" : "s"}`;
+  const most = REC_LENGTHS.filter((n) => bytes(n) <= WAV_LIMIT).pop();
+  return `${some(bars)} of this file: ${Math.round((bars * framesPerBar) / SAMPLE_RATE / 60)} minutes, a WAV of ${mb(bytes(bars))}. ` +
+    `A bounce may take ${mb(WAV_LIMIT)}. ` +
+    (most ? `Pick ${some(most)} or fewer.` : "Not even one bar fits: raise the file's `tempo`.");
+}
+
+// Render `bars` of the currently-playing patch to a WAV and download it (bounce.js).
 async function bounceToWav(bars) {
   if (store.get().bouncing) return;          // ignore re-entry mid-render
-  const src = engineSource || fileContents[store.get().activeFile];
+  // What is playing, or the active file when the engine plays something else.
+  const active = store.get().activeFile;
+  const plays = playingFile === active && !!engineSource;
+  const src = plays ? engineSource : fileContents[active], knobs = plays ? [...knobsByHand] : [];
   if (!src) { logEvent("nothing to bounce"); return; }
-  const sr = audioCtx?.sampleRate ?? 48000;
+  if ($("#boot-error-head").textContent === TOO_LONG) hideBootError();
   store.set({ bouncing: true });
   logEvent(`bouncing ${bars} bar${bars === 1 ? "" : "s"}…`);
-  let eng = null;
+  let eng = null, limiter = null;
   try {
-    await ensureWasmInit();
-    eng = new Engine(src, sr);
-    replayMixerTo(eng);
-    const arity = Math.max(eng.output_arity(), 1);
+    const { Engine, Limiter, memory } = await wasmOnMainThread();
+    eng = new Engine(src);
     // Bars → frames via the engine's own cycle rate (1 cycle = 1 bar), so the
     // export is a whole number of cycles and loops seamlessly whatever the
     // patch's `tempo`. Fall back to a 120-bpm cycle if the rate is degenerate.
-    const spc = eng.samples_per_cycle();
-    const framesPerBar = Number.isFinite(spc) && spc > 0 ? spc : sr * 2;
-    const total = Math.round(bars * framesPerBar);
-    const interleaved = new Float32Array(total * arity);
-    // Render in 128-frame blocks — the SAME render quantum the live worklet
-    // uses. The arrangement samples each pattern/control value once per
-    // step_block call and holds it across the block (arrangement.rs §"once per
-    // block"), so the block size IS the timing grid: a bigger block snaps note
-    // and lead onsets to a coarser grid. 128 makes the bounce match what was
-    // heard. Yield to the event loop only every ~0.25 s of audio so a long
-    // render stays responsive without thousands of setTimeouts.
-    const BLOCK = 128;
-    const yieldEvery = Math.max(1, Math.round((sr * 0.25) / BLOCK));
-    let sinceYield = 0;
-    for (let f = 0; f < total; f += BLOCK) {
-      const n = Math.min(BLOCK, total - f);
-      eng.step_block(interleaved.subarray(f * arity, (f + n) * arity));
-      if (++sinceYield >= yieldEvery) { sinceYield = 0; await new Promise((r) => setTimeout(r, 0)); }
+    const spc = JSON.parse(eng.manifest()).samples_per_cycle;
+    const framesPerBar = Number.isFinite(spc) && spc > 0 ? spc : SAMPLE_RATE * 2;
+    const why = tooLong(bars, framesPerBar);
+    if (why) {
+      showBootError(why, TOO_LONG);
+      logEvent(TOO_LONG);
+      return;
     }
-    // De-interleave to L/R using the worklet's fold rule (host channel c
-    // reads engine output c, or output 0 when the patch is narrower), and
-    // fold in master gain/mute as a scalar (master is a JS node, not a voice).
-    const m = store.get().voices.master;
-    const masterScalar = m ? (m.mute ? 0 : m.gain) : 1;
-    const rCh = arity > 1 ? 1 : 0;
-    const left = new Float32Array(total);
-    const right = new Float32Array(total);
-    for (let i = 0; i < total; i++) {
-      left[i] = interleaved[i * arity] * masterScalar;
-      right[i] = interleaved[i * arity + rCh] * masterScalar;
-    }
-    const base = (store.get().activeFile || "patch").replace(/\.fugue$/, "");
+    replayKnobsTo(eng, knobs);
+    replayMixerTo(eng);
+    const m = store.get().voices[MASTER]; // a JS node, not a process
+    // The limiter is after the master fader, as live, so the file is what was
+    // heard. On purpose not so in `fugue-play --render`: that is what levels,
+    // goldens and the oracle are measured on.
+    limiter = new Limiter();
+    const frames = Math.round(bars * framesPerBar);
+    const wav = await renderWav(eng, limiter, memory, {
+      frames, gain: m ? (m.mute ? 0 : m.gain) : 1, rate: SAMPLE_RATE,
+      pause: () => new Promise((r) => setTimeout(r, 0)),
+    });
+    const base = (active || "patch").replace(/\.fugue$/, "");
     const ts = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
-    downloadWav(encodeWav16(left, right, sr), `fugue-${base}-${bars}bar-${ts}.wav`);
-    const kHz = (sr / 1000).toFixed(sr % 1000 ? 1 : 0);
-    logEvent(`bounced ${bars} bar${bars === 1 ? "" : "s"} · ${(total / sr).toFixed(1)}s · ${kHz} kHz`);
+    downloadWav(new Blob([wav], { type: "audio/wav" }), `fugue-${base}-${bars}bar-${ts}.wav`);
+    logEvent(`bounced ${bars} bar${bars === 1 ? "" : "s"} · ${(frames / SAMPLE_RATE).toFixed(1)}s`);
   } catch (err) {
     showBootError(unwrapErr(err), "bounce failed");
     logEvent("bounce failed");
     console.error("bounceToWav failed:", err);
   } finally {
     eng?.free();
+    limiter?.free();
     store.set({ bouncing: false });
   }
 }
@@ -2092,7 +2212,12 @@ function bindRecord() {
   const menu = $("#rec-menu");
   if (!rec || !menu) return;
 
-  let pick = parseInt(localStorage.getItem("fugue:bounceBars") || "4", 10);
+  // localStorage throws SecurityError on any access when site data is blocked
+  // (Chromium). This runs inside the un-guarded boot IIFE, so an unguarded throw
+  // here would strand bindMidi / the transport listeners / loadPatches below —
+  // a dead page. Default to 4 bars and move on.
+  let pick = 4;
+  try { pick = parseInt(localStorage.getItem("fugue:bounceBars") || "4", 10); } catch {}
   if (!REC_LENGTHS.includes(pick)) pick = 4;
   const mark = () => menu.querySelectorAll("button").forEach((b) =>
     b.classList.toggle("on", +b.dataset.bars === pick));
@@ -2111,7 +2236,7 @@ function bindRecord() {
     const b = e.target.closest("button[data-bars]");
     if (!b) return;
     pick = +b.dataset.bars;
-    localStorage.setItem("fugue:bounceBars", String(pick));
+    try { localStorage.setItem("fugue:bounceBars", String(pick)); } catch {}
     mark();
     closeMenu();
     bounceToWav(pick);
@@ -2146,11 +2271,16 @@ function bindAbout() {
 
   pill?.addEventListener("click", open);
   word?.addEventListener("click", open);
+  word?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+  });
   $("#about-close")?.addEventListener("click", close);
   overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !overlay.hidden) close(); });
 
-  // Placeholder links route into the existing in-app surfaces.
+  $("#about-source").href = REPO_URL;
+
+  // The card's links open the Learn modal and the reference drawer.
   $("#about-learn")?.addEventListener("click", () => { close(); $("#learn-btn")?.click(); });
   $("#about-ref")?.addEventListener("click", () => { close(); $("#cheat-btn")?.click(); });
 
@@ -2172,143 +2302,57 @@ function bindAbout() {
    Cheatsheet drawer — a non-modal reference that overlays the panels
    column. The editor stays live while it's open, so there's no
    click-outside / Esc dismissal: the "Ref" button toggles it, the ✕
-   closes it. Content is fetched once from ./cheatsheet.html (the source
-   of truth) and cached. Click any `.cs-copy` token to copy it; "Copy all"
-   serialises the whole sheet to Markdown for pasting into an LLM.
+   closes it. Content is fetched once from ./cheatsheet.html and cached.
+   Click any `.cs-copy` token to copy it. The copy button copies another
+   text, ./llm.md: the skill for language models and its reference files,
+   put together by build.sh.
    ─────────────────────────────────────────────────────────────────── */
-
-// Framing prepended to the "Copy all" Markdown so a pasted-in LLM knows
-// what it's reading and which rules dominate.
-// The imperative half of the LLM payload. The body that follows (the cheatsheet
-// serialised to Markdown by cheatToMarkdown) carries the generated fact tables +
-// gotchas; this preamble carries the generation rules. Together they ARE the LLM
-// payload — there is no separate file (the former docs/CHEATSHEET.llm.md retired
-// into this preamble 2026-06-27).
-const CHEAT_LLM_PREAMBLE = [
-  "# Fugue — patch generation rules (v0.7). Reference of what actually compiles.",
-  "",
-  "Generate ONE `.fugue` source and nothing else — no prose, no code fences. A patch is " +
-    "`process` blocks (signal graphs) followed by a score (`pattern -> target` routing lines). " +
-    "Obey the rules here; the tables below are exhaustive — do NOT invent stages, chord " +
-    "qualities, scales, mini-notation tokens, or transforms that are not listed. Anything not " +
-    "listed does not compile.",
-  "",
-  "Output contract:",
-  "- Every `process` body must assign `out = …` (no `out` ⇒ silent; `out = (l, r)` ⇒ stereo).",
-  "- Pitched voice: `process name(note, trig) { … }`. Drum: `process name(trig) { … }`. The trigger port MUST be named `trig`.",
-  "- Polyphony is explicit: `process pad(note, trig) voices 6 { … }` (default 1).",
-  "- `|>` pipes the left signal into the FIRST argument of the next stage.",
-  "",
-  "Never (these do not compile):",
-  "- NEVER use a pipeline as a `*`/`+` operand without parens — write `(saw(note) |> lpf(c,q)) * env`, not `saw(note) |> lpf(c,q) * env` (`|>` binds loosest).",
-  "- NEVER pass a bare number where a stage arg shows `:Hz`/`:s`/`:dB` — use a unit literal (`8kHz`, `220ms`, `-12dB`).",
-  "- NEVER use a unit suffix INSIDE a quote — atoms are bare numbers (`\"<200 600>\"`, not `\"<200Hz 600Hz>\"`).",
-  "- NEVER drive pitch and gate from one port — split into `(note, trig)`.",
-  "- NEVER use `@ ! / { } , ( ) | 0..7` inside a quote (only the mini-notation tokens below parse).",
-  "- A chord-name quote needs `|> voicing` (plus a `voices N` pool) to make sound.",
-  "- `note` in a body is a frequency in Hz (`note*2` = octave up), not a MIDI/degree number.",
-  "- `lfo(hz)` is bipolar ±1 — drive a param as `center + lfo(hz)*depth`.",
-  "",
-  "The full reference (generated from the compiler) follows; its \"Gotchas\" table lists more natural-guess → real-form fixes.",
-].join("\n");
-
-// Serialise the rendered cheatsheet (#cheat-body) to clean Markdown. We own the
-// fragment's structure, so this stays small: sections → ## headings, <pre> →
-// fenced code, <th>-led rows → "- **group**: `tok` `tok`", 2-col rows → bullets,
-// .cs-note paragraphs → prose. <code> → backticks, <b> → bold.
-function cheatToMarkdown(root) {
-  const norm = (s) => s.replace(/\s+/g, " ").trim();
-  const inline = (el) => {
-    let s = "";
-    el.childNodes.forEach((n) => {
-      if (n.nodeType === 3) s += n.textContent;
-      else if (n.tagName === "CODE") s += "`" + norm(n.textContent) + "`";
-      else if (n.tagName === "B" || n.tagName === "STRONG") s += "**" + norm(inline(n)) + "**";
-      else s += inline(n);
-    });
-    return norm(s);
-  };
-  const chips = (el) =>
-    [...el.querySelectorAll("code")].map((c) => "`" + norm(c.textContent) + "`").join(" ");
-
-  const lines = [];
-  root.querySelectorAll(".cs-sec").forEach((sec) => {
-    const h3 = sec.querySelector("h3");
-    if (h3) {
-      const sub = h3.querySelector(".cs-sub");
-      const title = norm([...h3.childNodes].filter((n) => n !== sub).map((n) => n.textContent).join(""));
-      const warn = h3.classList.contains("cs-warn") ? "⚠ " : "";
-      lines.push("", `## ${warn}${title}${sub ? ` — ${norm(sub.textContent)}` : ""}`);
-    }
-    [...sec.children].forEach((child) => {
-      if (child === h3) return;
-      if (child.tagName === "PRE") {
-        lines.push("", "```fugue", child.textContent.replace(/\s+$/, ""), "```");
-      } else if (child.tagName === "TABLE") {
-        lines.push("");
-        const sep = child.classList.contains("cs-gotchas") ? " → " : " — ";
-        [...child.rows].forEach((row) => {
-          const cells = [...row.cells];
-          if (cells[0].tagName === "TH") lines.push(`- **${inline(cells[0])}**: ${chips(cells[1])}`);
-          else lines.push(`- ${inline(cells[0])}${sep}${inline(cells[1])}`);
-        });
-      } else if (child.tagName === "UL") {
-        lines.push("");
-        [...child.children].forEach((li) => lines.push(`- ${inline(li)}`));
-      } else if (child.classList.contains("cs-note")) {
-        lines.push("", inline(child));
-      }
-    });
-  });
-  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-}
 
 function bindCheatsheet() {
   const drawer = $("#cheat-drawer");
   const body = $("#cheat-body");
   if (!drawer || !body) return;
-  let loaded = false, loadingP = null;
-  // Fetch-once, shared promise so "Copy all" can await the same load as "open".
-  const ensureLoaded = () => {
-    if (loaded) return Promise.resolve();
-    if (loadingP) return loadingP;
-    loadingP = (async () => {
-      try {
-        const res = await fetch("./cheatsheet.html");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        body.innerHTML = await res.text();
-        loaded = true;
-      } catch (err) {
-        body.innerHTML = '<div class="cheat-loading">couldn’t load the cheatsheet.</div>';
-        loadingP = null; // let the next attempt retry
-        throw err;
-      }
-    })();
-    return loadingP;
+  // Fetch-once, shared promise; a failed load is tried again next time.
+  const once = (url) => {
+    let p = null;
+    return () => (p ??= fetch(url).then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.text();
+    }).catch((err) => { p = null; throw err; }));
   };
-  const open = () => { drawer.hidden = false; ensureLoaded().catch(() => {}); };
+  const sheet = once("./cheatsheet.html"), llmText = once("./llm.md");
+  let loaded = false;
+  const open = () => {
+    closeBrowse();
+    drawer.hidden = false;
+    llmText().catch(() => {}); // here already when the copy button is pressed
+    if (loaded) return;
+    sheet().then((html) => { body.innerHTML = html; loaded = true; }, () => {
+      body.innerHTML = '<div class="cheat-loading">couldn’t load the cheatsheet.</div>';
+    });
+  };
   const close = () => { drawer.hidden = true; };
   $("#cheat-btn")?.addEventListener("click", () => (drawer.hidden ? open() : close()));
   $("#cheat-close")?.addEventListener("click", close);
 
-  // "Copy all" → whole sheet as LLM-friendly Markdown.
-  let copyResetT = null;
+  // Copy as Markdown → the skill and its reference files, as Markdown.
+  let copyResetT = null, title = null;
   $("#cheat-copyall")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
+    title ??= btn.title;
     let ok = false;
     try {
-      await ensureLoaded();
-      await navigator.clipboard.writeText(CHEAT_LLM_PREAMBLE + "\n\n" + cheatToMarkdown(body));
+      await navigator.clipboard.writeText(await llmText());
       ok = true;
     } catch { /* load or clipboard failed */ }
     // CSS swaps the copy icon for a check on .copied; .failed tints it.
     btn.classList.toggle("copied", ok);
     btn.classList.toggle("failed", !ok);
-    btn.title = ok ? "Copied to clipboard" : "Copy the whole cheatsheet as Markdown — paste into Claude";
+    btn.title = ok ? "Copied to clipboard" : title;
     clearTimeout(copyResetT);
     copyResetT = setTimeout(() => {
       btn.classList.remove("copied", "failed");
-      btn.title = "Copy the whole cheatsheet as Markdown — paste into Claude";
+      btn.title = title;
     }, 1500);
   });
 
@@ -2327,20 +2371,160 @@ function bindCheatsheet() {
 }
 
 /* ───────────────────────────────────────────────────────────────────
+   Browse drawer — the songs, and the library as the engine has it
+   (`library()`: names, first lines, sources). A song opens as a tab. An item
+   shows its source, to use in the open file or to open as a file of its own.
+   ─────────────────────────────────────────────────────────────────── */
+let shownItem = null;  // the library item whose source is shown
+let sourceView = null; // its read-only editor, made for the first one
+
+function renderBrowse() {
+  const list = $("#browse-list");
+  list.replaceChildren();
+  const shelf = (title, rows) => {
+    const sec = document.createElement("section");
+    sec.className = "cs-sec";
+    const h3 = document.createElement("h3");
+    h3.textContent = title;
+    sec.append(h3, ...rows.map(({ data, name, about, pick }) => {
+      const row = document.createElement("button"), b = document.createElement("b");
+      row.type = "button";
+      row.className = "browse-row";
+      Object.assign(row.dataset, data);
+      b.textContent = name;
+      row.append(b, about);
+      row.addEventListener("click", pick);
+      return row;
+    }));
+    list.append(sec);
+  };
+  shelf("songs", Object.keys(songs).map((song) =>
+    ({ data: { song }, name: song.replace(/\.fugue$/, ""), about: "", pick: () => { closeBrowse(); openSong(song); } })));
+  for (const space of new Set(library.map((i) => i.name.split(".")[0]))) {
+    shelf(space, library.filter((i) => i.name.startsWith(`${space}.`)).map((i) =>
+      ({ data: { item: i.name }, name: i.name, about: i.about, pick: () => showItem(i) })));
+  }
+  const none = document.createElement("p");
+  none.className = "cheat-loading";
+  list.append(none);
+  markOpenSong();
+  filterBrowse();
+}
+
+function filterBrowse() {
+  const list = $("#browse-list"), typed = $("#browse-find").value.trim(), want = typed.toLowerCase();
+  let some = false;
+  for (const sec of list.querySelectorAll("section")) {
+    const rows = [...sec.querySelectorAll(".browse-row")];
+    for (const r of rows) r.hidden = !r.querySelector("b").textContent.toLowerCase().includes(want);
+    sec.hidden = rows.every((r) => r.hidden);
+    some ||= !sec.hidden;
+  }
+  const none = list.querySelector(".cheat-loading");
+  none.hidden = some;
+  none.textContent = `nothing is called “${typed}”`;
+}
+
+function markOpenSong() {
+  const { activeFile } = store.get();
+  for (const row of document.querySelectorAll("#browse-list [data-song]")) {
+    row.setAttribute("aria-current", String(row.dataset.song === activeFile));
+  }
+}
+
+function showItem(item) {
+  shownItem = item;
+  $("#browse-all").hidden = !!item;
+  $("#browse-item").hidden = !item;
+  if (!item) return;
+  $("#browse-name").textContent = item.name;
+  $("#browse-what").textContent = item.about;
+  sourceView ??= new EditorView({ parent: $("#browse-source") });
+  sourceView.setState(EditorState.create({
+    doc: item.source,
+    extensions: [
+      EditorState.readOnly.of(true), EditorView.editable.of(false),
+      EditorView.contentAttributes.of({ tabindex: "0", "aria-label": `The source of ${item.name}` }),
+      fugueLang, syntaxHighlighting(fugueHighlight), editorialTheme, noLigaField,
+    ],
+  }));
+  $("#browse-back").focus();
+}
+
+function closeBrowse() {
+  const drawer = $("#browse"), had = drawer.contains(document.activeElement);
+  drawer.hidden = true;
+  $("#browse-btn").setAttribute("aria-expanded", "false");
+  if (had) $("#browse-btn").focus();
+}
+
+// The library item's line, as an edit like a typed one: ⌘↵ plays it.
+function useShownItem() {
+  const { at, insert, name, cursor } = useItem(editor.state.doc.toString(), shownItem);
+  editor.dispatch({
+    changes: { from: at, insert }, selection: { anchor: cursor }, userEvent: "input",
+    effects: EditorView.scrollIntoView(cursor, { y: "center" }),
+  });
+  logEvent(`added ${name}: silent until the score plays it and sends it to out`);
+  // On a phone the drawer covers the editor.
+  if (matchMedia("(max-width: 900px)").matches) {
+    store.set({ mview: "code" });
+    closeBrowse();
+  }
+}
+
+function copyShownItem() {
+  const base = shownItem.name.split(".").pop();
+  let name = `${base}.fugue`;
+  for (let n = 2; fileContents[name] !== undefined || songs[name]; n++) name = `${base}-${n}.fugue`;
+  closeBrowse();
+  addFile(name, shownItem.source);
+}
+
+function bindBrowse() {
+  const drawer = $("#browse"), find = $("#browse-find");
+  const open = () => {
+    $("#cheat-close").click();
+    showItem(null);
+    renderBrowse(); // by what the search still holds from last time
+    drawer.hidden = false;
+    $("#browse-btn").setAttribute("aria-expanded", "true");
+    // On a phone it would raise the keyboard. Selected, so that typing starts a new search.
+    if (matchMedia("(pointer: fine)").matches) { find.focus(); find.select(); }
+  };
+  $("#browse-btn").addEventListener("click", () => (drawer.hidden ? open() : closeBrowse()));
+  $("#browse-close").addEventListener("click", closeBrowse);
+  $("#browse-back").addEventListener("click", () => {
+    const { name } = shownItem;
+    showItem(null);
+    document.querySelector(`#browse-list [data-item="${name}"]`)?.focus();
+  });
+  $("#browse-use").addEventListener("click", useShownItem);
+  $("#browse-copy").addEventListener("click", copyShownItem);
+  find.addEventListener("input", filterBrowse);
+  window.addEventListener("keydown", (e) => {
+    // Not one that closed the editor's completion list.
+    if (e.key === "Escape" && !e.defaultPrevented && !drawer.hidden) closeBrowse();
+  });
+}
+
+/* ───────────────────────────────────────────────────────────────────
    Share links — encode the live patch into the URL hash so any patch is
    a copy-pasteable permalink. Determinism makes the link exact: the same
    source rebuilds the same engine, so the URL *is* the patch.
 
-   Hash format: `#<scheme><payload>`. Scheme `0` = base64url(UTF-8), no
-   padding. The leading scheme char reserves room for a future compressed
-   scheme (e.g. `1` = deflate) without breaking links already in the wild.
+   Hash format: `#<scheme><payload>`, the payload base64url without padding.
+   Scheme `z.` = raw deflate of the UTF-8, what Share writes. Scheme `0` = the
+   UTF-8 as it is, what it writes where the browser cannot compress. Both open.
+   A link that does not open is told in the message strip, and changes nothing.
    ─────────────────────────────────────────────────────────────────── */
 const SHARE_NAME = "shared.fugue"; // tab label for a URL-loaded patch
 
-// UTF-8 string ⇄ base64url (no padding). btoa is Latin-1-only, so route
-// through the byte array — fugue sources carry Unicode (─, —, café, …).
-function b64urlEncode(str) {
-  const bytes = new TextEncoder().encode(str);
+// UTF-8 bytes ⇄ base64url (no padding). btoa is Latin-1-only, and fugue
+// sources carry Unicode (─, —, café, …).
+const utf8 = (str) => new TextEncoder().encode(str);
+const fromUtf8 = (bytes) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+function b64urlEncode(bytes) {
   let bin = "";
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -2350,31 +2534,95 @@ function b64urlDecode(token) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new TextDecoder().decode(bytes);
+  return bytes;
 }
 
-const encodeShareToken = (src) => "0" + b64urlEncode(src);
-function decodeShareToken(token) {
-  if (!token || token[0] !== "0") return null; // unknown / absent scheme
-  try { return b64urlDecode(token.slice(1)); } catch { return null; }
+const through = async (bytes, stream) =>
+  new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+
+const plainToken = (src) => "0" + b64urlEncode(utf8(src));
+async function encodeShareToken(src) {
+  let packer;
+  try { packer = new CompressionStream("deflate-raw"); } catch { return plainToken(src); }
+  return "z." + b64urlEncode(await through(utf8(src), packer));
 }
 
-// Decode the shared patch from location.hash, or null if absent/garbage
-// (a plain `#anchor` fragment decodes to null and is ignored at boot).
-function sourceFromHash() {
-  const h = (location.hash || "").replace(/^#/, "");
-  return h ? decodeShareToken(h) : null;
+// The shared patch in the address, as `{ text }`; `{}` for a link that does not hold
+// one whole; null for no link at all (a plain `#anchor`: a scheme is a digit or `z.`).
+// A compressed link cut short does not decompress. A plain one is known by its text not
+// encoding to it again; cut between two groups of four characters it cannot be known: it
+// holds the start of the patch, and opens.
+async function patchInAddress() {
+  const hash = location.hash, token = hash.slice(1);
+  if (!/^(\d|z\.)/.test(token)) return null;
+  try {
+    let text;
+    if (token[0] === "z") {
+      // Share writes none longer, and a few characters can hold a great deal.
+      if (token.length > LINK_LIMIT) return {};
+      text = fromUtf8(await through(b64urlDecode(token.slice(2)), new DecompressionStream("deflate-raw")));
+    } else {
+      text = fromUtf8(b64urlDecode(token.slice(1)));
+      if (plainToken(text) !== token) return {};
+    }
+    if (!text) return {};
+    if (location.hash === hash) linkKnown = { hash, text };
+    return { text };
+  } catch { return {}; }
 }
+let linkKnown = null; // the link last read from the address or put there, and its patch
+
+const LINK_NOT_OPENED = "link not opened";
+function linkNotOpened() {
+  showBootError("The share link in the address is cut short or damaged, so its patch was not opened.\n" +
+    "What you had is as it was. Copy the whole link again, or ask for it again.", LINK_NOT_OPENED);
+  logEvent("the share link could not be opened");
+}
+
+// A link put into the address of the open page: its patch opens as a tab.
+async function followLink() {
+  const hash = location.hash;
+  const link = await patchInAddress();
+  if (!link || location.hash !== hash) return; // no link, or another by now
+  if (!link.text) { linkNotOpened(); return; }
+  if ($("#boot-error-head").textContent === LINK_NOT_OPENED) hideBootError();
+  const open = Object.keys(fileContents).find((name) => fileContents[name] === link.text);
+  let name = open ?? SHARE_NAME;
+  for (let n = 2; !open && fileContents[name] !== undefined; n++) name = `shared-${n}.fugue`;
+  if (open) switchFile(open);
+  else addFile(name, link.text);
+  logEvent("loaded shared patch");
+}
+
+// The address carries a shared patch only while the editor shows that patch: a
+// reload brings back what was open, and not what was once shared.
+function dropStaleLink(text) {
+  if (linkKnown?.hash !== location.hash || linkKnown.text === text) return;
+  try { window.history.replaceState(null, "", location.pathname + location.search); } catch {}
+}
+
+// Browsers bound an address: Chromium opened a link of 1.3 million characters and
+// refused one of 2.1 million. A patch is held to the same, however small it packs.
+const LINK_LIMIT = 1e6;
+const NOT_SHARED = "not shared";
 
 // Share button — encode the live editor doc into the hash + clipboard.
-// The button is icon-only now, so confirmation lives in the status log.
+// The button is icon-only, so confirmation lives in the status log.
 async function shareCurrentPatch() {
   if (!editor) return;
-  const token = encodeShareToken(editor.state.doc.toString());
+  const text = editor.state.doc.toString();
+  const token = await encodeShareToken(text);
+  if (Math.max(text.length, token.length) > LINK_LIMIT) {
+    showBootError("This file is too long for a link.\nCopy the text and send that.", NOT_SHARED);
+    logEvent("too long to share as a link");
+    return;
+  }
+  if ($("#boot-error-head").textContent === NOT_SHARED) hideBootError();
   // Update the address bar in place — no new history entry, no reload.
   // NB: `window.history` — the bare `history` is CodeMirror's undo-history
   // extension, imported at the top of this module (it shadows the global).
   try { window.history.replaceState(null, "", "#" + token); } catch {}
+  linkKnown = { hash: "#" + token, text };
   // Native OS share sheet where it exists (mobile, some desktops). A user
   // dismissal (AbortError) is not a failure — just stop, the URL is updated.
   if (navigator.share) {
@@ -2396,15 +2644,100 @@ async function shareCurrentPatch() {
 }
 
 /* ───────────────────────────────────────────────────────────────────
+   Boot splash — a full-page overlay (in the initial HTML, so it paints
+   before this module runs) that lifts once the fonts have settled, the wasm
+   engine is compiled and the song set is fetched. CodeMirror is a static
+   import, so it has loaded before this body runs.
+   ─────────────────────────────────────────────────────────────────── */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Never trap the user behind a pathologically slow resource — after this the
+// splash lifts regardless. Every leg settles on its own anyway (wasm errors are
+// caught, loadPatches has its own fallback, document.fonts.ready always
+// resolves), so this is a backstop, not the normal path.
+const BOOT_MAX_MS = 7000;
+
+// Progress bar: a monotonic width setter (0..1). No-op if the splash markup is
+// absent.
+function bootProgress(frac) {
+  const bar = $("#boot-bar");
+  if (bar) bar.style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + "%";
+}
+
+// Lift the splash: fill to 100%, let it read for a beat, then fade + remove.
+function bootDone() {
+  bootProgress(1);
+  const splash = $("#boot-splash");
+  if (!splash) return;
+  setTimeout(() => {
+    splash.classList.add("done");
+    setTimeout(() => splash.remove(), 460); // matches the CSS opacity transition
+  }, 180);
+}
+
+// Warm the web fonts the UI is built on so text doesn't swap/reflow in after the
+// splash lifts. We request the display + sans + mono faces explicitly (so they're
+// in the in-flight set even before their glyphs render), then await
+// document.fonts.ready — which resolves once loading settles (success OR
+// failure), so it can't hang. No-op where the Font Loading API is absent.
+async function warmFonts() {
+  try {
+    if (!document.fonts) return;
+    await Promise.allSettled([
+      document.fonts.load('italic 700 40px "Bricolage Grotesque"'),
+      document.fonts.load('400 14px "Space Grotesk"'),
+      document.fonts.load('400 13px "JetBrains Mono"'),
+    ]);
+    await document.fonts.ready;
+  } catch { /* Font Loading API missing / restricted — proceed */ }
+}
+
+/* ───────────────────────────────────────────────────────────────────
+   What a first screen needs (reel.js). It plays through this page's own tabs,
+   editor and engine, so what it leaves behind is the page as if used by hand.
+   ─────────────────────────────────────────────────────────────────── */
+export const playground = {
+  // Show `text`: its tab if one has it, else a new one, whose name is returned.
+  open(name, text) {
+    const same = Object.keys(fileContents).find((n) => fileContents[n] === text);
+    if (same) { switchFile(same); return null; }
+    const base = name.replace(/\.fugue$/, "");
+    for (let n = 2; fileContents[name] !== undefined; n++) name = `${base}-${n}.fugue`;
+    addFile(name, text);
+    return name;
+  },
+  openSong,
+  close: closeFile,
+  // An edit of the open file, which nothing plays until swap(); false if it does not compile.
+  change(changes) { editor.dispatch({ changes }); markDirty(store.get().activeFile, false); },
+  swap() { evaluate(); return !broken; },
+  // In the tap, like the button; what plays already plays on.
+  play() { if (!core.running || core.dead) toggle(); },
+  stop: stopEngine,
+  get sounding() { return core.sounding; },
+  get analyser() { return core.analyser; },
+  // What is lit in the open file's text: "from:to:how|…".
+  get lit() { return lastHlKey ?? ""; },
+  watch(fn) { store.subscribe((s) => fn(s.engineState)); },
+};
+
+/* ───────────────────────────────────────────────────────────────────
    Boot.
    ─────────────────────────────────────────────────────────────────── */
-(async () => {
+export const ready = (async () => {
+  // Safety net: the loader must ALWAYS lift, even if boot throws below. bootDone
+  // is idempotent, so the normal ready-path call wins and this no-ops.
+  setTimeout(bootDone, BOOT_MAX_MS + 1000);
+  bootProgress(0.08);
+  renderNav($("#site-nav"), "playground");
+  renderNav($("#sheet-nav"), "playground");
   mountEditor();
   bindFigureControls();
   bindThemeToggle();
   bindAccentPicker();
   bindZen();
   bindCheatsheet();
+  bindBrowse();
   bindLearn();
   bindAbout();
   bindRecord();
@@ -2412,13 +2745,9 @@ async function shareCurrentPatch() {
   bindMobileChrome();
   $("#play").classList.add("idle"); // pulse until first play
   $("#play").addEventListener("click", toggle);
-  $("#stop").addEventListener("click", async () => {
-    if (audioCtx && audioCtx.state === "running") {
-      await audioCtx.suspend();
-      store.set({ engineState: "paused" });
-      logEvent("stopped");
-    }
-  });
+  $("#stop").addEventListener("click", stopEngine);
+  $("#plug").addEventListener("click", togglePlug);
+  $("#boot-error-retry")?.addEventListener("click", restartEngine);
   $("#share")?.addEventListener("click", shareCurrentPatch);
   // Compile-error pane: collapse from the pane, re-surface from the status bar.
   $("#boot-error-collapse")?.addEventListener("click", collapseBootError);
@@ -2427,28 +2756,76 @@ async function shareCurrentPatch() {
     if (el) el.hidden = false;
     setErrorToggle(false);
   });
-  // ⌘↵ also works when the editor isn't focused.
+  // ⌘↵ also works when the editor isn't focused. When it IS focused the
+  // CodeMirror Mod-Enter keymap already ran evaluate() — that event still
+  // bubbles here (the keymap preventDefaults but doesn't stopPropagation),
+  // so bail on editor focus to avoid a double compile + mixer rebuild.
   window.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); evaluate(); }
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !editor?.hasFocus) {
+      e.preventDefault();
+      evaluate();
+    }
+    // By the key's place, not its character: on a Mac ⇧⌥F types `Ï`, and
+    // CodeMirror's keymap does not see past that.
+    if (e.code === "KeyF" && e.shiftKey && e.altKey && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      formatFile();
+    }
   });
+  $("#update-btn").addEventListener("click", () => { evaluate(); editor.focus(); });
+  $("#format-btn").addEventListener("click", () => { formatFile(); editor.focus(); });
+  bootProgress(0.2);
 
-  paintVersionPill();
+  // Warm everything a modern front-end waits on before it calls itself ready —
+  // web fonts, the wasm engine, the patch set — all kicked in parallel. The
+  // splash lifts only once they've all landed (or BOOT_MAX_MS trips).
+  const fontsP = warmFonts();
+  // The main-thread engine paints the version pill; Play and the bounce join
+  // the same compiled module, so the wasm is fetched once.
+  const wasmP = wasmOnMainThread()
+    .then(paintVersionPill)
+    .catch((err) => showBootError(unwrapErr(err), "engine load failed", true));
+  const patchesP = loadPatches();
 
-  fileContents = await loadPatches();
-  fileDirty = {};
-  // A shared link (#<token>) overrides the default patch: inject the
-  // decoded source as a dedicated tab and open it first. The built-in
-  // patches stay available as the remaining tabs.
-  const shared = sourceFromHash();
-  if (shared != null) {
-    const rest = { ...fileContents };
-    delete rest[SHARE_NAME];
+  // Advance the bar as each leg lands (order-independent — the small patch
+  // fetch usually beats the wasm: ~1.64 MB as built, ~620 KB of it sent, gzipped).
+  const legs = [fontsP, wasmP, patchesP];
+  let landed = 0;
+  legs.forEach((p) => Promise.resolve(p).then(() => bootProgress(0.2 + 0.72 * (++landed / legs.length))));
+
+  await Promise.race([Promise.allSettled(legs), sleep(BOOT_MAX_MS)]);
+
+  songs = await patchesP; // loadPatches never rejects (has its own fallback)
+  // What the last visit left open comes back; else the first song opens, and the
+  // browse drawer opens the rest. A shared link (#<token>) opens as its own tab, first,
+  // unless it is the file that was open.
+  const link = await patchInAddress(), shared = link?.text;
+  const kept = keptWork();
+  let first = Object.keys(songs)[0];
+  fileContents = shared === undefined ? { [first]: songs[first] } : {};
+  if (kept) ({ files: fileContents, dirty: fileDirty, active: first } = kept);
+  if (shared !== undefined && fileContents[first] !== shared) {
+    const { [SHARE_NAME]: before, ...rest } = fileContents;
     fileContents = { [SHARE_NAME]: shared, ...rest };
+    // The shared file kept from another link steps aside.
+    if (before !== undefined && before !== shared) {
+      let n = 2;
+      while (fileContents[`shared-${n}.fugue`] !== undefined) n++;
+      fileContents[`shared-${n}.fugue`] = before;
+      fileDirty[`shared-${n}.fugue`] = fileDirty[SHARE_NAME];
+    }
+    delete fileDirty[SHARE_NAME];
+    first = SHARE_NAME;
   }
-  const names = Object.keys(fileContents);
-  const first = shared != null ? SHARE_NAME : names[0];
   renderFileTabs();
   store.set({ activeFile: first }); // syncUI loads it into the editor
-  logEvent(shared != null ? "loaded shared patch — press ▶" : "press ▶ to listen");
+  logEvent(shared !== undefined ? "loaded shared patch — press ▶" : "press ▶ to listen");
+  if (link && shared === undefined) linkNotOpened();
+  addEventListener("hashchange", followLink);
   requestAnimationFrame(frame);
+  addEventListener("pagehide", keepWork);
+  document.addEventListener("visibilitychange", keepWork); // a phone may give no pagehide
+  // Everything the app waits on has landed and the first patch is in the editor
+  // — lift the splash to a ready, populated page.
+  bootDone();
 })();

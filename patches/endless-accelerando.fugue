@@ -1,0 +1,17 @@
+// Endless accelerando: a drum loop that speeds up for ever and never gets faster (Risset).
+// Six copies of one beat, each twice as fast as the last; loudness hides the joins.
+
+process drums() {
+    turn  = phasor(1 / 24s)
+    speed = par(i, 6, pow(2, turn + i))
+    beat  = 16 * speed                     // beats so far, in each copy
+    age   = fract(beat) / (speed * 0.462)  // seconds since the last beat; 0.462 = 16 ln2 / 24
+    odd   = mod(floor(beat), 2)            // 0 kick, 1 snare
+    kick  = sin(330 * age + 18 * (1 - exp(-40 * age))) * exp(-9 * age) * (1 - odd)
+    snare = noise(3) * exp(-28 * age) * odd * 0.5
+    where = par(i, 6, (turn + i) / 6)
+    loud  = 0.5 - 0.5 * cos(6.2832 * where)
+    out   = sum((kick + snare) * loud * loud) * 0.2
+}
+
+drums -> out

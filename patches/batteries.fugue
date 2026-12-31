@@ -1,0 +1,107 @@
+// batteries.fugue — a whole track from the built-in library, and three processes of
+// its own: `drone`, and `duck` and `duck2`, which turn the pad and the drone down under the kick.
+// Swap an item for another (`synth.pad` for `synth.analog_poly`), or turn any knob into its braces.
+
+tempo = 118bpm
+
+process kick = drums.kick {
+    freq  = 48Hz
+    bend  = 0
+    punch = 0.1
+    body  = 0.35
+    decay = 185ms
+    snap  = 0.94
+    tick  = 1
+    color = 1.6kHz
+    air   = 0
+    drive = 5
+    level = 0.155
+}
+process clap = drums.clap {
+    spread = 10ms
+    loose  = 0
+    burst  = 11ms
+    snap   = 0
+    decay  = 200ms
+    color  = 1.2kHz
+    q      = 0.4
+    cutoff = 150Hz
+    tone   = 0.5
+    damp   = 0
+    drive  = 8
+    level  = 0.0374
+}
+process hats = drums.hat {
+    metal  = 0
+    cutoff = 3.6kHz
+    color  = 6kHz
+    q      = 0.5
+    tone   = 0.7
+    tick   = 0.1
+    snap   = 0.5
+    decay  = 45ms
+    hold   = 0.2
+    level  = 0.175
+}
+process ride = drums.hat {
+    metal  = 0
+    cutoff = 3kHz
+    color  = 9kHz
+    q      = 0.2
+    tone   = 1
+    tick   = 0
+    snap   = 0
+    decay  = 100ms
+    tail   = 190ms
+    hold   = 0.2
+    drive  = 2
+    level  = 0.02
+}
+process bass = synth.acid_bass { cutoff = 260Hz; env_amt = 5; level = 0.2 }
+process pad = synth.analog_poly voices 4 {
+    a_atk  = 40ms
+    f_atk  = 37.94ms
+    level  = 0.24
+    lp_cut = 0.071kHz
+}
+process hall = fx.hall { tail = 0.9; damp = 3kHz; level = 0.5 }
+
+process drone() {
+    freq = param.log(100Hz, 400Hz) 166Hz |> smooth(20ms)
+    filt = param.log(1kHz, 4kHz)   2kHz  |> smooth(100ms)
+    out  = ((tri(freq) + saw(freq / 3.0)) * 0.1) |> lpf(filt, 0.9)
+}
+
+process duck(in: audio, key: audio) {
+    out = in * (1 - 0.7 * min(env_follow(key, 60ms) * 6, 1))
+}
+
+process duck2(in: audio, key: audio) {
+    out = in * (1 - 0.999 * min(env_follow(key, 600ms) * 10, 1))
+}
+
+"1 ~ ~ ~ 1 ~ ~ ~ 1 ~ ~ ~ 1 ~ ~ 1?" -> kick
+"~ 1 ~ 1"                          -> clap
+"[~ 1]*4"                          -> hats
+"1*16" |> degrade_by(0.4)          -> ride
+"<0 0 0 1>"                        -> ride.open
+"a1 a1 a2 [a1 c2] ~ a1 g1 <e1 e2>" -> bass.note
+"1 1 ~ 1 ~ 1 ~ 1"                  -> bass.trig
+0.4 + sine(0.05Hz) * 0.4           -> bass.accent
+2500 + sine(0.05Hz) * 1500         -> drone.filt
+"<Am9 Fmaj7 Cmaj7 G6>" |> voicing  -> pad
+
+pad   -> duck.in
+drone -> duck2.in
+kick  -> duck.key
+kick  -> duck2.key
+duck  -> hall
+clap  -> hall
+duck  -> out
+duck2 -> out
+hall  -> out
+kick  -> out
+clap  -> out
+hats  -> out
+bass  -> out
+ride  -> out

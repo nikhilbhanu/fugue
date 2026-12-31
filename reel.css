@@ -1,0 +1,332 @@
+/* The first screen (reel.js): spines in a row, the open one a stage for its text over a
+ * dark slab. The colours and typefaces are style.css's. `:hover` only behind `(hover: hover)`,
+ * as there. */
+
+.reel {
+    --slab: var(--ink);
+    --slab-fg: #ece6d4; /* the status bar's cream, in both themes */
+    --lh: 24px;
+    --top: 16px;
+    --side: 40px;
+    position: fixed;
+    inset: 0;
+    z-index: 2000; /* over the drawers and modals, under the splash */
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    background: var(--paper);
+    color: var(--ink);
+    font: 15px/1.4 var(--sans);
+    overflow: hidden auto;
+    outline: none;
+}
+
+body.theme-dark .reel { --slab: var(--surface-2); }
+.reel[hidden] { display: none; }
+
+.reel button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    cursor: pointer;
+    text-align: left;
+}
+
+.reel .say {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+/* ── The head ── */
+.reel .hd {
+    display: flex;
+    align-items: center;
+    gap: 30px;
+    padding: 17px var(--side) 15px;
+}
+
+.reel .mark {
+    font: italic 700 34px/1 var(--display);
+    letter-spacing: -0.035em;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: baseline;
+}
+
+.reel .mark i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--signal);
+    margin: 0 3px 0;
+}
+
+.reel .mark small { font-weight: 400; font-size: 0.6em; color: var(--ink-2); }
+.reel .hd p { border-left: 1px solid var(--hairline); padding-left: 30px; }
+.reel .hd b { display: block; font: 700 24px/1.2 var(--sans); letter-spacing: -0.015em; }
+.reel .hd p span { display: block; margin-top: 4px; font-size: 16px; color: var(--ink-2); }
+
+/* ── The spines ── */
+.reel .strip { display: flex; border-top: 1.5px solid var(--ink); min-height: 0; }
+
+.reel .fr {
+    flex: 0 0 76px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+    background: var(--surface-2);
+    border-right: 1.5px solid var(--ink);
+    transition: flex-basis 0.24s ease;
+}
+
+.reel .fr:last-child { border-right: 0; }
+.reel .fr.open { flex: 1 1 0; background: var(--paper); }
+.reel .fr.open > .shut,
+.reel .fr:not(.open) > .in { display: none; }
+
+.reel .shut { writing-mode: vertical-rl; padding: 26px 0; height: 100%; width: 100%; white-space: nowrap; line-height: 1.2; }
+.reel .spine { width: 100%; height: 100%; display: flex; align-items: center; gap: 0.35em; }
+.reel .spine b { font: italic 700 22px/1.2 var(--display); letter-spacing: -0.02em; }
+.reel .spine em { font-style: normal; font-weight: 700; font-size: 15.5px; margin-top: auto; }
+
+/* ── The stage: the text, the spectrum, the slab ── */
+.reel .in { display: grid; grid-template: minmax(0, 1fr) 100px auto / minmax(0, 1fr); min-height: 0; }
+
+/* A whole number of lines tall, and it scrolls by whole lines, so none is cut at its foot. The space
+   above is a margin: as padding it would scroll away and shift the lines. */
+.reel .code {
+    align-self: start;
+    margin-top: var(--top);
+    max-height: calc(100% - var(--top));
+    height: round(down, 100% - var(--top), var(--lh));
+    padding: 0 var(--side);
+    font: 17px/var(--lh) var(--mono);
+    font-feature-settings: "liga" 0, "calt" 0;
+    overflow: auto;
+    scrollbar-width: none;
+    scroll-snap-type: y mandatory;
+}
+
+.reel .code::-webkit-scrollbar { display: none; }
+.reel .l { white-space: pre; width: max-content; min-width: 100%; min-height: var(--lh); scroll-snap-align: start; }
+.reel .l .c { color: var(--ink-2); font-style: italic; }
+.reel .l .s { background: var(--signal-soft); border-radius: 2px; }
+.reel .l .lit { background: var(--signal); color: var(--signal-ink); border-radius: 2px; }
+
+.reel .n {
+    font: inherit;
+    font-weight: 700;
+    white-space: pre;
+    background: var(--signal);
+    color: var(--signal-ink);
+    border-radius: 2px;
+    box-shadow: 0 0 0 2px var(--signal);
+}
+
+/* A pattern that is a number of the piece: its steps light the other way round. */
+.reel .n .s { background: none; }
+.reel .n .lit { background: var(--signal-ink); color: var(--signal); }
+
+.reel .hint {
+    height: var(--lh);
+    margin-left: min(var(--col) * 1ch, 100% - 220px);
+    white-space: nowrap;
+    scroll-snap-align: start;
+}
+
+.reel .hint span {
+    display: inline-flex;
+    align-items: center;
+    height: 100%;
+    padding-left: 9px;
+    border-left: 2px solid var(--ink);
+    font: 700 15px/1 var(--sans);
+}
+
+.reel .hint s { font: 400 15px/1 var(--mono); text-decoration-thickness: 2px; }
+
+/* The Playground's own wash over a changed line. */
+.reel .flash { animation: evalFlash 0.5s ease-out; }
+
+.reel .hor svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.reel .hor path { fill: var(--slab); }
+
+.reel .slab { background: var(--slab); color: var(--slab-fg); display: grid; grid-template-columns: minmax(0, 1fr); }
+
+.reel .go {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    height: 120px;
+    padding: 0 var(--side);
+    background: var(--signal);
+    color: var(--signal-ink);
+    font-weight: 700;
+    font-size: 50px;
+    letter-spacing: -0.02em;
+}
+
+.reel .go svg { width: 0.8em; height: 0.8em; flex: none; }
+
+.reel .low {
+    min-height: 120px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 0 var(--side);
+}
+
+.reel.playing .go,
+.reel:not(.playing) .low { display: none; }
+
+/* What a touched number is stands in the caption's place, which keeps its size. */
+.reel .caps { flex: 1 1 0; display: grid; align-items: center; }
+.reel .caps p { grid-area: 1 / 1; }
+.reel .low:not(.touched) .says,
+.reel .low.touched .about { visibility: hidden; }
+.reel .low b { font: italic 700 34px/1.1 var(--display); letter-spacing: -0.02em; }
+.reel .low span { font-size: 20px; }
+.reel .low em { display: block; font-style: normal; font-weight: 700; font-size: 20px; margin-top: 6px; }
+
+.reel .out {
+    flex: none;
+    min-height: 44px;
+    padding: 0 18px;
+    border: 1.5px solid currentColor;
+    border-radius: 2px;
+    font-weight: 700;
+}
+
+/* ── "Now you." ── */
+.reel .end { padding: 30px var(--side) 36px; display: grid; gap: 14px; justify-items: start; }
+.reel .end h2 { font: italic 700 64px/1 var(--display); letter-spacing: -0.03em; }
+.reel .end h3 { font: 700 17px/1.2 var(--sans); }
+
+.reel .trio {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    width: 100%;
+    background: var(--signal);
+    color: var(--signal-ink);
+    border-radius: 2px;
+}
+
+.reel .pick { min-height: 104px; padding: 0 24px; font-weight: 700; font-size: 24px; line-height: 1.2; letter-spacing: -0.01em; }
+.reel .pick + .pick { border-left: 1.5px solid var(--signal-ink); }
+.reel .trio .phone { display: none; }
+.reel .pick small { display: block; font-size: 15px; font-weight: 400; letter-spacing: 0; margin-top: 4px; }
+.reel .alt { min-height: 54px; font-size: 20px; border: 1.5px solid var(--slab-fg); border-radius: 2px; margin-top: 6px; }
+
+/* ── Focus: the page's ring, in what shows on the accent and on the slab ── */
+.reel .slab :focus-visible { outline-color: var(--signal-on-dark); }
+.reel .go:focus-visible,
+.reel .trio .pick:focus-visible { outline-color: var(--signal-ink); outline-offset: -8px; }
+.reel .out:focus-visible,
+.reel .alt:focus-visible { outline-offset: 3px; }
+.reel .n:focus-visible { outline-color: var(--ink); outline-offset: 4px; }
+
+@media (hover: hover) {
+    .reel .shut:hover { background: var(--surface); }
+    .reel .go:hover { filter: brightness(0.96); }
+    .reel .trio .pick:hover { background: color-mix(in srgb, var(--signal-ink) 7%, transparent); }
+    .reel .out:hover,
+    .reel .alt:hover { background: color-mix(in srgb, var(--slab-fg) 12%, transparent); }
+}
+
+/* Where the longest spine would not fit, its name and credit do. */
+@media (max-height: 780px) {
+    .reel .spine > span { display: none; }
+}
+
+/* ══ Phones ═══════════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+    .reel { --lh: 21px; --top: 10px; --side: 16px; }
+    .reel .hd { display: block; padding: 14px 16px 11px; }
+    .reel .mark { font-size: 26px; }
+    .reel .hd p { border: 0; padding: 8px 0 0; }
+    .reel .hd b { font-size: 21px; }
+    .reel .hd p span { font-size: 14.5px; line-height: 1.35; }
+
+    .reel .strip { flex-direction: column; }
+    .reel .fr { flex: 0 0 48px; border-right: 0; border-bottom: 1.5px solid var(--ink); }
+    .reel .fr:last-child { border-bottom: 0; }
+    .reel .shut { writing-mode: horizontal-tb; padding: 0 16px; }
+    .reel .spine > span { display: none; }
+    .reel .spine b { font-size: 18px; }
+    .reel .spine em { margin: 0 0 0 auto; font-size: 13.5px; }
+
+    .reel .in { grid-template-rows: minmax(0, 1fr) 62px auto; }
+    .reel .code { font-size: 13px; }
+    .reel .l.cm { white-space: pre-wrap; width: auto; }
+    /* A line with two numbers goes on under itself, so both are in view, and leaves a line for the finger
+       before the next number. */
+    .reel .l.two { white-space: pre-wrap; width: auto; padding: 0 0 var(--lh) 9ch; text-indent: -9ch; }
+    .reel .go { height: 92px; font-size: 38px; }
+    .reel .low { min-height: 92px; padding: 12px 16px; gap: 12px; }
+    .reel .low b { font-size: 25px; }
+    .reel .low span { font-size: 16px; }
+    .reel .low em { font-size: 16.5px; margin-top: 4px; }
+
+    /* The voice, the keys and the playground. */
+    .reel .end { padding: 20px 16px calc(20px + var(--safe-b)); gap: 10px; }
+    .reel .end h2 { font-size: 46px; }
+    .reel .end h3,
+    .reel .trio .desk { display: none; }
+    .reel .trio .phone { display: block; }
+    .reel .trio { grid-template-columns: 1fr; }
+    .reel .trio .pick + .pick { border-left: 0; }
+    .reel .trio .pick:last-child { border-top: 1.5px solid var(--signal-ink); }
+    .reel .end .pick { width: 100%; min-height: 60px; font-size: 20px; }
+}
+
+/* Under a finger a number is as large as one, whatever its text. */
+@media (pointer: coarse) {
+    .reel .n { position: relative; }
+    .reel .n::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: max(100%, 44px);
+        height: 44px;
+        transform: translate(-50%, -50%);
+    }
+}
+
+/* The narrowest phones: a spine's credit beside its name. */
+@media (max-width: 380px) {
+    .reel .spine b { font-size: 16.5px; }
+    .reel .spine em { font-size: 12.5px; }
+}
+
+/* A window too low for the stage: it keeps four lines and the slab, and the screen scrolls. */
+@media (max-height: 560px) {
+    .reel { grid-template-rows: auto minmax(auto, 1fr); }
+    .reel .strip { min-height: auto; }
+    .reel .hor { display: none; }
+    /* What is in them asks for no room of its own. */
+    .reel .code,
+    .reel .shut { contain: size; }
+    .reel .in { grid-template-rows: minmax(calc(4 * var(--lh) + var(--top)), 1fr) auto; }
+}
+
+@media (max-height: 560px) and (min-width: 901px) {
+    .reel .shut { padding: 12px 0; }
+    .reel .spine b { font-size: 17px; }
+    .reel .spine em { font-size: 12.5px; }
+}
+
+@media (max-height: 560px) and (max-width: 900px) {
+    .reel .fr.open { flex: 1 0 auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .reel *,
+    .reel *::before { animation: none !important; transition: none !important; }
+}

@@ -1,14 +1,74 @@
 /* @ts-self-types="./fugue_wasm.d.ts" */
 
 /**
- * Hot-swap shim around [`fugue_eval::Engine`]. Stores the active
- * interpreter; `new` and `hot_swap` re-build from source.
- *
- * The `hot_swap` migration path uses Engine's existing `move_node_state`
- * (W1.1's RT-safe degradation pattern preserves the audio thread on
- * invalid input). State across hot-swap is migrated *by node identity*
- * — patches that share node names + arities migrate state; renamed
- * nodes restart at default.
+ * An engine being built from [`prepare`]'s bytes on the audio thread, a part at a time.
+ */
+export class Build {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        BuildFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_build_free(ptr, 0);
+    }
+    /**
+     * The engine, for a different file: params at their declared defaults, the transport at zero.
+     * @returns {Engine}
+     */
+    engine() {
+        const ptr = this.__destroy_into_raw();
+        const ret = wasm.build_engine(ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Engine.__wrap(ret[0]);
+    }
+    /**
+     * [`Engine::manifest`] as the bytes of its text: the worklet hands them to the page
+     * unread. Empty until the engine is made.
+     * @returns {Uint8Array}
+     */
+    manifest() {
+        const ret = wasm.build_manifest(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * Take over [`prepare`]'s bytes. Builds nothing yet.
+     * @param {Uint8Array} patch
+     */
+    constructor(patch) {
+        const ptr0 = passArray8ToWasm0(patch, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.build_new(ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        BuildFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * Do the next part, a fraction of a block's time. True once the engine is made. Throws
+     * what [`Engine::new`] does; after that there is nothing to go on with.
+     * @returns {boolean}
+     */
+    step() {
+        const ret = wasm.build_step(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] !== 0;
+    }
+}
+if (Symbol.dispose) Build.prototype[Symbol.dispose] = Build.prototype.free;
+
+/**
+ * One engine — a compiled patch, its transport, its mixer and its buffers.
  */
 export class Engine {
     static __wrap(ptr) {
@@ -28,47 +88,15 @@ export class Engine {
         wasm.__wbg_engine_free(ptr, 0);
     }
     /**
-     * Fill `out` with the active mini-notation spans from the most recent
-     * `step_block` as a flat, packed list of `[start, end]` u32 pairs — one
-     * per atom sounding at the block's first sample, across all voices (a
-     * voiced chord-name lights once; simultaneous voices each contribute).
-     * Returns the number of u32s written (`pairs * 2`); the tail of `out` is
-     * left untouched. No allocation on our side — mirrors the `voice_levels`
-     * fill-buffer pattern.
-     *
-     * The playground pre-allocates one `Uint32Array` sized to
-     * `active_spans_capacity()` and passes it here on every meter tap (~62 Hz),
-     * then reads back the returned length. Each pair is an absolute `.fugue`
-     * byte range that CodeMirror highlights.
-     * @param {Uint32Array} out
-     * @returns {number}
-     */
-    active_spans(out) {
-        var ptr0 = passArray32ToWasm0(out, wasm.__wbindgen_malloc);
-        var len0 = WASM_VECTOR_LEN;
-        const ret = wasm.engine_active_spans(this.__wbg_ptr, ptr0, len0, out);
-        return ret >>> 0;
-    }
-    /**
-     * Upper bound on the u32s `active_spans` can write this build — the
-     * playground sizes its tap buffer to this so the fill is never truncated.
-     * @returns {number}
-     */
-    active_spans_capacity() {
-        const ret = wasm.engine_active_spans_capacity(this.__wbg_ptr);
-        return ret >>> 0;
-    }
-    /**
-     * Panic / all-notes-off.
+     * Release every held key.
      */
     all_notes_off() {
         wasm.engine_all_notes_off(this.__wbg_ptr);
     }
     /**
-     * Arm voice `i` for the live keyboard, or `-1` to disarm. `midi_only`
-     * selects the mode: `false` = override (pattern plays, live preempts while
-     * held), `true` = MIDI-only (pattern muted whenever armed). Exclusive:
-     * arming one voice disarms any other. Non-armable / out-of-range disarms.
+     * Arm process `i` for the live keyboard, or `-1` to disarm. `midi_only`
+     * mutes the process's own pattern while armed; otherwise the pattern plays
+     * and a held key takes over. Arming one process disarms the others.
      * @param {number} voice
      * @param {boolean} midi_only
      */
@@ -76,25 +104,9 @@ export class Engine {
         wasm.engine_arm(this.__wbg_ptr, voice, midi_only);
     }
     /**
-     * Whether voice `i` can take live input (drives a note/trig process).
-     * @param {number} i
-     * @returns {boolean}
-     */
-    armable(i) {
-        const ret = wasm.engine_armable(this.__wbg_ptr, i);
-        return ret !== 0;
-    }
-    /**
-     * Build the successor engine for a hot-swap **without installing it**.
-     * Returns a fresh `Engine` carrying param / transport / voice-mix
-     * state from `self`; the caller holds both and crossfades.
-     *
-     * This is the playground's hot-swap entry point: the worklet renders
-     * the old and new engine across one render block under an equal-power
-     * ramp, masking the click a bare swap produces (every oscillator
-     * phase and filter state is reborn at zero in the new engine). On
-     * compile/build failure the old engine is untouched and the error
-     * surfaces to the UI.
+     * Build the successor for a hot swap of the same file without installing
+     * it (see [`Engine::try_build_successor`]), for the session tests in Node. Throws
+     * the rendered diagnostic on failure; `self` keeps playing either way.
      * @param {string} new_source
      * @returns {Engine}
      */
@@ -108,61 +120,70 @@ export class Engine {
         return Engine.__wrap(ret[0]);
     }
     /**
-     * Re-parse the source, build a new engine, migrate state from the
-     * current one, and install. The audio thread keeps running through
-     * the swap — the simple v0.2 strategy is "build new engine, swap
-     * in, drop old." Structural per-node state migration via
-     * `Engine::move_node_state` + `fugue-swap` plan-diffing is owed
-     * (so a feedback delay's buffer survives a rename-free edit) but
-     * deferred until W13 ships the playground and the user-visible
-     * effect can actually be observed.
-     *
-     * On compile or build failure, the existing engine keeps running
-     * (the JavaScript caller surfaces the error to the UI; the audio
-     * context is never silenced by a bad edit).
-     * @param {string} new_source
+     * The steps route `route` plays from sample `from` up to sample `to`, as
+     * JSON: `[{onset, end, span, value}]` (`ArrangementEngine::events`).
+     * @param {number} route
+     * @param {number} from
+     * @param {number} to
+     * @returns {string}
      */
-    hot_swap(new_source) {
-        const ptr0 = passStringToWasm0(new_source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.engine_hot_swap(this.__wbg_ptr, ptr0, len0);
-        if (ret[1]) {
-            throw takeFromExternrefTable0(ret[0]);
+    events(route, from, to) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.engine_events(this.__wbg_ptr, route, from, to);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
     }
     /**
-     * Number of audio inputs the active patch expects per frame.
+     * Whether there is a knob at `address`.
+     * @param {string} address
+     * @returns {boolean}
+     */
+    has_knob(address) {
+        const ptr0 = passStringToWasm0(address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.engine_has_knob(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
+    }
+    /**
+     * Address of the live input buffer in wasm memory (one block of mono
+     * samples). Same stability as [`Engine::out_ptr`].
      * @returns {number}
      */
-    input_arity() {
-        const ret = wasm.engine_input_arity(this.__wbg_ptr);
+    live_ptr() {
+        const ret = wasm.engine_live_ptr(this.__wbg_ptr);
         return ret >>> 0;
     }
     /**
-     * Migrate DSP state from the engine `self` succeeds — call once, at
-     * swap-commit, with the outgoing engine, just before dropping it. Moves
-     * matched node state (reverb tails, oscillator phase, held poly notes, LFO
-     * phase + the sample clock) from `old` into `self` using the plan stashed by
-     * [`Engine::build_successor`]. A no-op on an engine that wasn't built as a
-     * successor (`swap` is `None`).
-     *
-     * Called on **both** swap paths: the structural (hard-cut) path migrates then
-     * declicks, and the non-structural (fade) path migrates the matched nodes so
-     * free-running phase stays continuous, then crossfades to mask the added /
-     * removed ones. Only the `matched` pairs move, so the non-structural case
-     * leaves unmatched nodes on their fresh state. `old` is left holding `self`'s
-     * prior default state; the caller drops it right after (the worklet's
-     * `commitPending`).
-     *
-     * The migration loop ([`ArrangementEngine::apply_migration`]) is itself
-     * alloc/drop-free (a `mem::swap` per node) — that is what keeps the **native**
-     * rtsan-gated path clean. The `take()` here drops the spent plan (a short
-     * `Vec` of node-id pairs); on the wasm worklet that drop lands on the audio
-     * thread, but it is co-located with — and dwarfed by — the outgoing engine's
-     * own drop in the same `commitPending`, both part of the worklet swap's
-     * already-accepted allocation cost (moving the whole swap off-thread is the
-     * shared-memory follow-up, processor.js). It is never on the native audio
-     * callback.
+     * What can be tapped in this build, as JSON: the voices, knobs and routes
+     * by address (`fugue_eval::arrangement::Manifest`). Spans are byte
+     * ranges of the UTF-8 source.
+     * @returns {string}
+     */
+    manifest() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.engine_manifest(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * Move the matched DSP state (oscillator phase, filter memory, reverb
+     * tails, held poly notes, the sample clock) from `old` into this
+     * successor, with the plan made at build. Call once, at the swap, then
+     * drop `old`. A no-op on an engine that was not built as a successor.
+     * The move is a swap per node. It neither allocates nor frees: `old` keeps
+     * the spent plan, to go with it.
      * @param {Engine} old
      */
     migrate_from(old) {
@@ -170,16 +191,14 @@ export class Engine {
         wasm.engine_migrate_from(this.__wbg_ptr, old.__wbg_ptr);
     }
     /**
-     * Parse `source` as a `.fugue` patch, lower to IR, build an engine
-     * at `sample_rate` Hz. Returns the engine on success, or a JS error
-     * carrying the compiler diagnostics on failure.
+     * Compile `source` and build a fresh engine. It runs at 48 kHz, so its
+     * host must too. Throws the rendered diagnostic on failure.
      * @param {string} source
-     * @param {number} sample_rate
      */
-    constructor(source, sample_rate) {
+    constructor(source) {
         const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.engine_new(ptr0, len0, sample_rate);
+        const ret = wasm.engine_new(ptr0, len0);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }
@@ -188,21 +207,30 @@ export class Engine {
         return this;
     }
     /**
-     * Live note-off.
+     * Live note-off for the armed process.
      * @param {number} pitch
      */
     note_off(pitch) {
         wasm.engine_note_off(this.__wbg_ptr, pitch);
     }
     /**
-     * Live note-on (mono last-note; poly allocates a pool voice).
+     * Live note-on for the armed process, as a MIDI pitch.
      * @param {number} pitch
      */
     note_on(pitch) {
         wasm.engine_note_on(this.__wbg_ptr, pitch);
     }
     /**
-     * Number of audio outputs the active patch produces per frame.
+     * Address of the output buffer in wasm memory. Stable until a larger
+     * block than any before it, so the worklet keeps one view per engine.
+     * @returns {number}
+     */
+    out_ptr() {
+        const ret = wasm.engine_out_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * Audio outputs per frame (0 for a patch with no output).
      * @returns {number}
      */
     output_arity() {
@@ -210,137 +238,37 @@ export class Engine {
         return ret >>> 0;
     }
     /**
-     * Number of declared `@param`s in the active patch. Stable until
-     * the next `hot_swap`. The playground enumerates these on every
-     * (re)build to render one slider per param.
-     * @returns {number}
+     * Render `frames` frames into the engine's own output buffer
+     * ([`Engine::out_ptr`]), interleaved at the output arity (1 for a patch
+     * with no output). With `live`, the live input buffer
+     * ([`Engine::live_ptr`]) feeds the process it is routed to. No allocation unless
+     * `frames` exceeds every earlier block.
+     * @param {number} frames
+     * @param {boolean} live
      */
-    param_count() {
-        const ret = wasm.engine_param_count(this.__wbg_ptr);
-        return ret >>> 0;
+    render(frames, live) {
+        wasm.engine_render(this.__wbg_ptr, frames, live);
     }
     /**
-     * Declared default for param `i`. `None` past the end.
-     * @param {number} i
-     * @returns {number | undefined}
+     * This engine to be dropped in parts.
+     * @returns {Remains}
      */
-    param_default(i) {
-        const ret = wasm.engine_param_default(this.__wbg_ptr, i);
-        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+    retire() {
+        const ptr = this.__destroy_into_raw();
+        const ret = wasm.engine_retire(ptr);
+        return Remains.__wrap(ret);
     }
     /**
-     * Whether param `i` has a declared `[lo, hi]` range. Without one
-     * the playground synthesises `[0, 2·default]` so the slider still
-     * has throw.
-     * @param {number} i
-     * @returns {boolean}
+     * Move the playhead to sample `n`, so that a test can play the hours past
+     * 2^32 samples, where wasm's 32-bit `usize` would show.
+     * @param {number} n
      */
-    param_has_range(i) {
-        const ret = wasm.engine_param_has_range(this.__wbg_ptr, i);
-        return ret !== 0;
+    seek(n) {
+        wasm.engine_seek(this.__wbg_ptr, n);
     }
     /**
-     * Declared upper bound for param `i`. Returns the default if no
-     * range is declared — pair with `param_has_range` to disambiguate.
-     * @param {number} i
-     * @returns {number | undefined}
-     */
-    param_hi(i) {
-        const ret = wasm.engine_param_hi(this.__wbg_ptr, i);
-        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
-    }
-    /**
-     * Kind tag for param `i`: `"real"`, `"bool"`, or `"quantity"`.
-     * `None` past the end. Real / Quantity params get a slider; Bool
-     * params get a checkbox (or no widget — the playground decides).
-     * @param {number} i
-     * @returns {string | undefined}
-     */
-    param_kind(i) {
-        const ret = wasm.engine_param_kind(this.__wbg_ptr, i);
-        let v1;
-        if (ret[0] !== 0) {
-            v1 = getStringFromWasm0(ret[0], ret[1]).slice();
-            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        }
-        return v1;
-    }
-    /**
-     * Declared lower bound for param `i`. Returns the default if no
-     * range is declared — pair with `param_has_range` to disambiguate.
-     * @param {number} i
-     * @returns {number | undefined}
-     */
-    param_lo(i) {
-        const ret = wasm.engine_param_lo(this.__wbg_ptr, i);
-        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
-    }
-    /**
-     * Name of param `i`, or `None` past the end. Declaration order —
-     * the same order the source's `@param` lines appear.
-     * @param {number} i
-     * @returns {string | undefined}
-     */
-    param_name(i) {
-        const ret = wasm.engine_param_name(this.__wbg_ptr, i);
-        let v1;
-        if (ret[0] !== 0) {
-            v1 = getStringFromWasm0(ret[0], ret[1]).slice();
-            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        }
-        return v1;
-    }
-    /**
-     * Taper tag for param `i`: `"linear"`, `"log"`, or `"exp"`. UI
-     * surfaces with a log taper map the slider's `[0, 1]` fraction
-     * through `lo·(hi/lo)^f`; linear is `lo + f·(hi-lo)`.
-     * @param {number} i
-     * @returns {string | undefined}
-     */
-    param_taper(i) {
-        const ret = wasm.engine_param_taper(this.__wbg_ptr, i);
-        let v1;
-        if (ret[0] !== 0) {
-            v1 = getStringFromWasm0(ret[0], ret[1]).slice();
-            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        }
-        return v1;
-    }
-    /**
-     * Unit string for a `Quantity`-typed param (e.g. `"Hz"`, `"s"`),
-     * or an empty string for `Real` / `Bool`. `None` past the end.
-     * @param {number} i
-     * @returns {string | undefined}
-     */
-    param_unit(i) {
-        const ret = wasm.engine_param_unit(this.__wbg_ptr, i);
-        let v1;
-        if (ret[0] !== 0) {
-            v1 = getStringFromWasm0(ret[0], ret[1]).slice();
-            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        }
-        return v1;
-    }
-    /**
-     * Samples per cycle (= per bar) at the active patch's `tempo`. The
-     * playground's WAV bounce renders `bars · samples_per_cycle` frames so
-     * the export is a whole number of cycles and loops seamlessly.
-     * @returns {number}
-     */
-    samples_per_cycle() {
-        const ret = wasm.engine_samples_per_cycle(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * Set a smoothed/plain parameter by name. Equivalent to
-     * `fugue_eval::Engine::set_param`; useful for the playground's
-     * "knob bar" UI.
-     *
-     * v0.3 typed-wire (Puckette §5): returns a JS error string on
-     * unknown name / out-of-range / quantised violations. The
-     * playground UI surfaces this in the status bar; ignoring it on
-     * the JS side keeps the existing "drag knob, hear sound" flow
-     * unchanged for the happy path.
+     * Set a knob by its address (`bass.cut`). Throws on an unknown one, one the score drives, or a value
+     * outside the declared range.
      * @param {string} name
      * @param {number} value
      */
@@ -353,9 +281,8 @@ export class Engine {
         }
     }
     /**
-     * Set voice `i`'s mixer gain (clamped non-negative). Out-of-range
-     * indices are silently ignored — the playground sends indices it
-     * derived from `voice_count`, so a stale index is benign.
+     * Set process `i`'s fader (held non-negative), on all it sends: to the
+     * master bus and to other processes. A stale index is ignored.
      * @param {number} i
      * @param {number} gain
      */
@@ -363,7 +290,7 @@ export class Engine {
         wasm.engine_set_voice_gain(this.__wbg_ptr, i, gain);
     }
     /**
-     * Mute / un-mute voice `i`. Out-of-range indices are ignored.
+     * Mute or unmute process `i`: its fader at zero. A stale index is ignored.
      * @param {number} i
      * @param {boolean} mute
      */
@@ -371,8 +298,8 @@ export class Engine {
         wasm.engine_set_voice_mute(this.__wbg_ptr, i, mute);
     }
     /**
-     * Solo / un-solo voice `i`. While any voice is soloed, non-soloed
-     * voices are silenced. Out-of-range indices are ignored.
+     * Solo process `i`: it sounds as it does in the mix, through its buses and
+     * with what feeds it; everything not soloed is silent.
      * @param {number} i
      * @param {boolean} solo
      */
@@ -380,10 +307,10 @@ export class Engine {
         wasm.engine_set_voice_solo(this.__wbg_ptr, i, solo);
     }
     /**
-     * Render `out.len() / output_arity()` audio frames into `out`. The
-     * AudioWorklet's `process` callback calls this with a fixed-128
-     * sample buffer (Web Audio's render quantum). Output frames are
-     * interleaved at the engine's output arity.
+     * Render `out.len() / output_arity()` frames into `out`, interleaved.
+     * For the main thread (the WAV bounce): the generated glue copies `out`
+     * through wasm memory on every call, so the worklet uses
+     * [`Engine::render`] instead.
      * @param {Float32Array} out
      */
     step_block(out) {
@@ -392,11 +319,24 @@ export class Engine {
         wasm.engine_step_block(this.__wbg_ptr, ptr0, len0, out);
     }
     /**
-     * Whether the pending swap is structural (every node carries; nothing added
-     * or removed) — the all-`matched` "retune" case. The worklet hard-cuts when
-     * true (migrated state makes the cut click-free) and keeps the one-block
-     * equal-power fade otherwise (it masks the unavoidable step). `false` for a
-     * non-successor engine.
+     * [`Engine::build_successor`] with the engine built beforehand, a part at a time. No
+     * block may come between this and [`Engine::migrate_from`]: it takes the transport.
+     * @param {Build} build
+     * @returns {Engine}
+     */
+    successor(build) {
+        _assertClass(build, Build);
+        var ptr0 = build.__destroy_into_raw();
+        const ret = wasm.engine_successor(this.__wbg_ptr, ptr0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Engine.__wrap(ret[0]);
+    }
+    /**
+     * Whether the pending swap is structural: every node carries and
+     * nothing was added or removed. The worklet hard-cuts such a swap
+     * (declicked) and crossfades the rest. `false` for a fresh engine.
      * @returns {boolean}
      */
     swap_is_structural() {
@@ -404,53 +344,347 @@ export class Engine {
         return ret !== 0;
     }
     /**
-     * Number of voices in the active arrangement. The playground builds
-     * one mixer strip per voice; stable until the next `hot_swap`.
+     * Fill the tap (playhead, levels, knob values) and return its address in
+     * wasm memory: `manifest.tap_len` `f64`s, indexed by the manifest's
+     * slots. It never moves. Allocates nothing, so the worklet may call it on
+     * any block; levels cover every block since the last call.
      * @returns {number}
      */
-    voice_count() {
-        const ret = wasm.engine_voice_count(this.__wbg_ptr);
+    tap() {
+        const ret = wasm.engine_tap(this.__wbg_ptr);
         return ret >>> 0;
     }
     /**
-     * Copy the most recent block's level meters into `out`, interleaved
-     * as `[peak, rms]` pairs: one pair per voice in voice order, then
-     * the master-bus pair last. `out` should be `(voice_count() + 1) * 2`
-     * long; a shorter slice is filled as far as it reaches, a longer one
-     * leaves the tail untouched.
-     *
-     * No allocation on our side — the worklet pre-allocates one
-     * `Float32Array` and reuses it every block, the same pattern
-     * `step_block` uses for its output buffer.
-     * @param {Float32Array} out
+     * The length of the tap, `manifest.tap_len`.
+     * @returns {number}
      */
-    voice_levels(out) {
-        var ptr0 = passArrayF32ToWasm0(out, wasm.__wbindgen_malloc);
-        var len0 = WASM_VECTOR_LEN;
-        wasm.engine_voice_levels(this.__wbg_ptr, ptr0, len0, out);
+    tap_len() {
+        const ret = wasm.engine_tap_len(this.__wbg_ptr);
+        return ret >>> 0;
     }
     /**
-     * Name of voice `i` (`voice <name> = …`), or `None` past the end.
-     * @param {number} i
-     * @returns {string | undefined}
+     * The place in `manifest.voices` of the process called `address`, or -1: an edit may move it.
+     * @param {string} address
+     * @returns {number}
      */
-    voice_name(i) {
-        const ret = wasm.engine_voice_name(this.__wbg_ptr, i);
-        let v1;
-        if (ret[0] !== 0) {
-            v1 = getStringFromWasm0(ret[0], ret[1]).slice();
-            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        }
-        return v1;
+    voice(address) {
+        const ptr0 = passStringToWasm0(address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.engine_voice(this.__wbg_ptr, ptr0, len0);
+        return ret;
     }
 }
 if (Symbol.dispose) Engine.prototype[Symbol.dispose] = Engine.prototype.free;
 
 /**
- * Workspace semver string baked at compile time. The playground reads
- * this on boot to render the header version pill — single source of
- * truth so the `fugue.fm` chrome can't drift from the shipping
- * library.
+ * The page's limiter ([`fugue_eval::limiter`]) over its two channels. The
+ * worklet runs it as the last node before the speakers, the page over a WAV bounce.
+ */
+export class Limiter {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        LimiterFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_limiter_free(ptr, 0);
+    }
+    /**
+     * Address in wasm memory of a buffer for `frames` left samples, then as
+     * many right ones. Allocates only for a larger block than any before.
+     * @param {number} frames
+     * @returns {number}
+     */
+    buffer(frames) {
+        const ret = wasm.limiter_buffer(this.__wbg_ptr, frames);
+        return ret >>> 0;
+    }
+    /**
+     * Frames from in to out.
+     * @returns {number}
+     */
+    latency() {
+        const ret = wasm.limiter_latency(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    constructor() {
+        const ret = wasm.limiter_new();
+        this.__wbg_ptr = ret;
+        LimiterFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * The most the level was turned down since the last call, in dB.
+     * @returns {number}
+     */
+    reduction_db() {
+        const ret = wasm.limiter_reduction_db(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Limit the block in the buffer, in place. No more than [`Limiter::buffer`]
+     * made room for.
+     * @param {number} frames
+     */
+    run(frames) {
+        wasm.limiter_run(this.__wbg_ptr, frames);
+    }
+}
+if (Symbol.dispose) Limiter.prototype[Symbol.dispose] = Limiter.prototype.free;
+
+/**
+ * MIDI for an [`Engine`] ([`fugue_midi`]): what the devices have said so far, and the table that
+ * says what a key and a controller are for. It outlives the engines, and is for the worklet, as
+ * they are: [`Midi::feed`] hands over a message with its time, and allocates nothing.
+ *
+ * A table is written row by row, and taken up whole by [`Midi::use_map`]. Processes and knobs go
+ * in it by their places in `manifest.voices` and `manifest.knobs`, and an edit may move
+ * those: after each build the worklet writes the table again.
+ */
+export class Midi {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        MidiFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_midi_free(ptr, 0);
+    }
+    /**
+     * Write an empty table, with the squared law of strength (`v/127`, or its square) and a
+     * wheel that bends `bend_range` semitones each way.
+     * @param {boolean} linear
+     * @param {number} bend_range
+     */
+    clear(linear, bend_range) {
+        wasm.midi_clear(this.__wbg_ptr, linear, bend_range);
+    }
+    /**
+     * Row `row` of 128: controller `number` of `channel` turns `knob` from `from` to `to`, 0 to 1 of
+     * its travel. `mode` is 0 for a position, 1 for one in 14 bits, and 2 (64 is none) or 3 (two's
+     * complement) for steps.
+     * @param {number} row
+     * @param {number} on
+     * @param {number} number
+     * @param {number} knob
+     * @param {number} from
+     * @param {number} to
+     * @param {number} mode
+     */
+    control(row, on, number, knob, from, to, mode) {
+        wasm.midi_control(this.__wbg_ptr, row, on, number, knob, from, to, mode);
+    }
+    /**
+     * Play one MIDI message, its bytes or as many of `a` and `b` as it has, on sample `at`. `now` is
+     * the first sample of the block to be rendered next, on the same clock (`currentFrame` in a
+     * worklet; `at` is a fraction rounded down). Whether it is on time, and moved nothing that waits:
+     * `ArrangementEngine::schedule`. One of 2 bytes or a System message may have anything after it.
+     * @param {Engine} engine
+     * @param {number} now
+     * @param {number} at
+     * @param {number} status
+     * @param {number} a
+     * @param {number} b
+     * @returns {boolean}
+     */
+    feed(engine, now, at, status, a, b) {
+        _assertClass(engine, Engine);
+        const ret = wasm.midi_feed(this.__wbg_ptr, engine.__wbg_ptr, now, at, status, a, b);
+        return ret !== 0;
+    }
+    /**
+     * Row `row` of 16: keys `first` to `last` of `channel`, 0 to 15 or -1 for any, play `process`.
+     * @param {number} row
+     * @param {number} on
+     * @param {number} first
+     * @param {number} last
+     * @param {number} process
+     */
+    keys(row, on, first, last, process) {
+        wasm.midi_keys(this.__wbg_ptr, row, on, first, last, process);
+    }
+    /**
+     * Say where a knob is, 0 to 1 of its travel, for a controller that sends steps.
+     * @param {number} knob
+     * @param {number} position
+     */
+    knob_at(knob, position) {
+        wasm.midi_knob_at(this.__wbg_ptr, knob, position);
+    }
+    /**
+     * The controller that moved last, as `channel << 14 | number << 7 | value`, or -1 if none
+     * has since this was asked: for a "learn" button.
+     * @returns {number}
+     */
+    last_moved() {
+        const ret = wasm.midi_last_moved(this.__wbg_ptr);
+        return ret;
+    }
+    constructor() {
+        const ret = wasm.midi_new();
+        this.__wbg_ptr = ret;
+        MidiFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * Write the table of `Map::simple`: the keys play `process`, controllers turn its knobs in the order they
+     * are first touched, and channel 10 strikes the drums.
+     * @param {Engine} engine
+     * @param {number} process
+     */
+    simple(engine, process) {
+        _assertClass(engine, Engine);
+        wasm.midi_simple(this.__wbg_ptr, engine.__wbg_ptr, process);
+    }
+    /**
+     * The knob that [`Midi::feed`] turned last, as `knob << 14 | position`, the position 0 to 16383 of
+     * its travel, or -1 if none has since this was asked: for a page to show. One the score drives is
+     * told of too, and did not turn (`manifest.knobs[knob].driven`).
+     * @returns {number}
+     */
+    turned() {
+        const ret = wasm.midi_turned(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * Take up the table that was written. A key that is down and plays something else now is let
+     * go of; with `rebuilt`, none is: `engine` is a new one, to which the old one's keys went
+     * ([`Engine::migrate_from`]) or which starts over, and the table is the same with its numbers.
+     * @param {Engine} engine
+     * @param {boolean} rebuilt
+     */
+    use_map(engine, rebuilt) {
+        _assertClass(engine, Engine);
+        wasm.midi_use_map(this.__wbg_ptr, engine.__wbg_ptr, rebuilt);
+    }
+}
+if (Symbol.dispose) Midi.prototype[Symbol.dispose] = Midi.prototype.free;
+
+/**
+ * An engine that will not play again, dropped a part at a time: all at once can take
+ * longer than a block.
+ */
+export class Remains {
+    static __wrap(ptr) {
+        const obj = Object.create(Remains.prototype);
+        obj.__wbg_ptr = ptr;
+        RemainsFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        RemainsFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_remains_free(ptr, 0);
+    }
+    /**
+     * Drop some. False when there is no more of it.
+     * @returns {boolean}
+     */
+    drop_some() {
+        const ret = wasm.remains_drop_some(this.__wbg_ptr);
+        return ret !== 0;
+    }
+}
+if (Symbol.dispose) Remains.prototype[Symbol.dispose] = Remains.prototype.free;
+
+/**
+ * `source` in the canonical layout. Throws the rendered diagnostic if it
+ * does not parse.
+ * @param {string} source
+ * @returns {string}
+ */
+export function format(source) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.format(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The built-in library, as JSON: each item's name, description, ports,
+ * voices, knobs (numbers as the source writes them, `160ms`) and source.
+ * @returns {string}
+ */
+export function library() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.library();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
+
+/**
+ * The half of a build that need not be on the audio thread, for the page's own: compile
+ * `source`, check it and work out how it is wired. The bytes are for [`Build`], in another
+ * instance of this same wasm. Throws the rendered diagnostic.
+ * @param {string} source
+ * @returns {Uint8Array}
+ */
+export function prepare(source) {
+    const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.prepare(ptr0, len0);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
+}
+
+export function start() {
+    wasm.start();
+}
+
+/**
+ * The message of the last panic in this instance, if any, cleared on read.
+ * After a call into the engine traps (`WebAssembly.RuntimeError`), the
+ * worklet reads this to tell the page what went wrong. `None` after a trap
+ * means the abort was not a panic: an allocation that failed is one such, which
+ * [`room`] is there to prevent.
+ * @returns {string | undefined}
+ */
+export function take_panic() {
+    const ret = wasm.take_panic();
+    let v1;
+    if (ret[0] !== 0) {
+        v1 = getStringFromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v1;
+}
+
+/**
+ * Workspace version string, baked in at compile time. The playground shows
+ * it in the header pill and the About card.
  * @returns {string}
  */
 export function version() {
@@ -494,9 +728,21 @@ function __wbg_get_imports() {
     };
 }
 
+const BuildFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_build_free(ptr, 1));
 const EngineFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_engine_free(ptr, 1));
+const LimiterFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_limiter_free(ptr, 1));
+const MidiFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_midi_free(ptr, 1));
+const RemainsFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_remains_free(ptr, 1));
 
 function _assertClass(instance, klass) {
     if (!(instance instanceof klass)) {
@@ -521,14 +767,6 @@ function getStringFromWasm0(ptr, len) {
     return decodeText(ptr >>> 0, len);
 }
 
-let cachedUint32ArrayMemory0 = null;
-function getUint32ArrayMemory0() {
-    if (cachedUint32ArrayMemory0 === null || cachedUint32ArrayMemory0.byteLength === 0) {
-        cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
-    }
-    return cachedUint32ArrayMemory0;
-}
-
 let cachedUint8ArrayMemory0 = null;
 function getUint8ArrayMemory0() {
     if (cachedUint8ArrayMemory0 === null || cachedUint8ArrayMemory0.byteLength === 0) {
@@ -537,9 +775,9 @@ function getUint8ArrayMemory0() {
     return cachedUint8ArrayMemory0;
 }
 
-function passArray32ToWasm0(arg, malloc) {
-    const ptr = malloc(arg.length * 4, 4) >>> 0;
-    getUint32ArrayMemory0().set(arg, ptr / 4);
+function passArray8ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 1, 1) >>> 0;
+    getUint8ArrayMemory0().set(arg, ptr / 1);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
 }
@@ -629,7 +867,6 @@ function __wbg_finalize_init(instance, module) {
     wasm = instance.exports;
     wasmModule = module;
     cachedFloat32ArrayMemory0 = null;
-    cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;

@@ -1,0 +1,231 @@
+// Funk break: the whole kit, every knob out in the open, and the score playing the knobs
+// as hard as it plays the hits. Eight bars: a fill in the fourth, a bigger one
+// in the eighth. Turn anything that has a knob beside it; the lines at the
+// bottom say which ones the score already holds.
+tempo = 104bpm
+
+// The eight bars, as one slow turn: up for four, down for four.
+form    = sine(1 / (bar * 8))
+// And a quicker one, twice a bar, for things that should shimmer.
+shimmer = sine(2 / bar)
+
+process kick = drums.kick {
+    freq  = 77Hz
+    bend  = 0.47
+    sweep = 24ms
+    punch = 1.00
+    body  = 0.53
+    decay = 566ms
+    snap  = 0.98
+    hold  = 0.91
+    tick  = 0.32
+    color = 420Hz
+    air   = 0.19
+    tone  = 1
+    drive = 0.5
+    level = 0.1
+}
+
+// The same drum as a long boom under the bar, tuned to the bass notes.
+process boom = drums.kick {
+    freq  = 41Hz
+    bend  = 0.62
+    sweep = 70ms
+    punch = 0.35
+    body  = 0.1
+    decay = 2.6s
+    snap  = 0.5
+    hold  = 1
+    tick  = 0
+    air   = 0
+    tone  = 0.4
+    drive = 1.4
+    level = 0.08
+}
+
+// And again as toms: higher, shorter, with more skin.
+process toms = drums.kick {
+    freq  = 150Hz
+    bend  = 0.3
+    sweep = 90ms
+    punch = 0.6
+    body  = 0.7
+    decay = 420ms
+    snap  = 0.7
+    hold  = 0.5
+    tick  = 0.5
+    color = 900Hz
+    air   = 0.3
+    tone  = 0.8
+    drive = 1.2
+    level = 0.085
+}
+
+process snare = drums.snare {
+    freq   = 180Hz
+    bend   = 0.7
+    ring   = 460ms
+    wires  = 0.4
+    decay  = 490ms
+    snap   = 0.92
+    tick   = 0.2
+    color  = 300Hz
+    q      = 0.53
+    cutoff = 470Hz
+    tone   = 0.55
+    drive  = 0.5
+    level  = 0.2
+}
+
+// A snare with no wires and no ring is a rim click.
+process rim = drums.snare {
+    freq   = 420Hz
+    bend   = 0.1
+    ring   = 45ms
+    wires  = 0.05
+    decay  = 40ms
+    snap   = 1
+    tick   = 1
+    color  = 2.4kHz
+    cutoff = 900Hz
+    tone   = 0.8
+    level  = 0.07
+}
+
+process clap = drums.clap {
+    claps  = 4
+    spread = 17.2ms
+    loose  = 0.65
+    burst  = 5.2ms
+    snap   = 0.51
+    decay  = 280ms
+    color  = 1.93kHz
+    q      = 0.44
+    cutoff = 210Hz
+    tone   = 0.79
+    damp   = 0.3
+    drive  = 0.5
+    level  = 0.3
+}
+
+process hat = drums.hat {
+    freq   = 250Hz
+    metal  = 0.3
+    cutoff = 240Hz
+    color  = 6.6kHz
+    q      = 0.03
+    tone   = 0.97
+    tick   = 0.02
+    snap   = 0.03
+    decay  = 250ms
+    open   = 0
+    tail   = 1.8s
+    hold   = 0
+    drive  = 0.5
+    level  = 0.2
+}
+
+// A second hat, half open, for the off-beats: it has to die away before the next
+// stroke, or six held tones are a drone.
+process ride = drums.hat {
+    freq  = 410Hz
+    metal = 0.4
+    color = 9kHz
+    tick  = 0.3
+    open  = 0.7
+    tail  = 420ms
+    hold  = 0.1
+    level = 0.09
+}
+
+process room = fx.room { size = 2.2; tail = 0.84; damp = 3.2kHz; level = 0.3 }
+process echo = fx.echo { wet = 0.45; repeats = 0.5; damp = 3kHz; level = 1 }
+
+// The room breathes with the kick.
+process duck(in: audio, key: audio) {
+    out = in * (1 - 0.8 * min(env_follow(key, 90ms) * 5, 1))
+}
+
+// ── the hits ────────────────────────────────────────────────────────────────
+"[1 ~ ~ ~] [~ ~ 1 ~] [~ 1 1 ~] <[~ ~ ~ ~] [~ ~ ~ 1] [~ ~ ~ ~] [~ 1 ~ 1]>" -> kick
+"<[1 ~ ~ ~] [1 ~ ~ ~] [1 ~ ~ ~] [1 ~ [~ 1] ~]>"                           -> boom
+"<~ ~ ~ [~ ~ [~ 1] [1 1]] ~ ~ ~ [~ [1 1] [1 1 1 ~] [1 1 1 1]]>"           -> toms
+"~ ~ ~ ~ 1 ~ ~ 1 ~ 1 ~ ~ 1 ~ 1 1?"                                        -> snare
+"1 ~ ~ 1 ~ ~ 1 ~ ~ 1 ~ ~ 1 ~ ~ ~" |> every(2, rev)                        -> rim
+"<[~ ~ ~ ~] [~ ~ ~ 1] [~ ~ ~ ~] [~ ~ ~ [1 ~ 1 1]]>"                       -> clap
+"[1 1]*8" |> every(4, off(1/32, degrade))                                 -> hat
+"[~ 1]*4"                                                                 -> ride
+
+// ── the kick ────────────────────────────────────────────────────────────────
+// Each hit of the bar has its own pitch, and the last is the lowest.
+"77 77 82 77 70 77 77 64" -> kick.freq
+// Harder as the eight bars rise, and the beater comes forward with it.
+1.5 + form * 0.5 -> kick.drive
+0.4 + form * 0.3 -> kick.tick
+// The one hit that ends a phrase is let ring.
+"<0.5 0.5 0.5 1.4>" -> kick.decay
+
+// ── the boom and the toms ───────────────────────────────────────────────────
+"<41.2 41.2 49 36.7>"                                             -> boom.freq
+"<2.2 2.2 1.6 3.4>"                                               -> boom.decay
+"200 200 200 200 200 190 180 170 160 150 140 130 118 105 92 80"   -> toms.freq
+"0.5 0.5 0.5 0.5 0.3 0.3 0.3 0.3 0.4 0.4 0.4 0.4 0.5 0.6 0.8 1.2" -> toms.decay
+
+// ── the snare ───────────────────────────────────────────────────────────────
+// Backbeats loud, the notes between them ghosts. In every fourth bar the toms have the last
+// backbeat, and the snare ghosts that one too.
+"0.3 0.3 0.3 0.3 1 0.3 0.3 0.2 0.3 0.2 0.3 0.3 <1 1 1 0.3> 0.3 0.2 0.4" -> snare.vel
+// It climbs in pitch through the last bar of four.
+"<180 180 180 [180 180 205 235]>" -> snare.freq
+// The wires loosen and tighten over the eight bars, and the stick moves.
+0.45 + form * 0.35     -> snare.wires
+0.3 + shimmer * 0.2    -> snare.tick
+"<0.49 0.49 0.49 0.9>" -> snare.decay
+"<0.5 0.5 0.5 2.2>"    -> snare.drive
+
+// ── the rim ─────────────────────────────────────────────────────────────────
+"420 420 490 420 380 420 500 420" -> rim.freq
+
+// ── the clap ────────────────────────────────────────────────────────────────
+// One pair of hands, then two, three, four.
+"<1 2 3 4>" |> slow(2) -> clap.claps
+0.02 + shimmer * 0.012 -> clap.spread
+1900 + form * 1100     -> clap.color
+"<0.28 0.28 0.28 0.9>" -> clap.decay
+
+// ── the hats ────────────────────────────────────────────────────────────────
+// Accents on the beat, the last eighth opens every other bar.
+"0.9 0.3 0.55 0.3 0.8 0.3 0.55 0.4 0.9 0.3 0.55 0.3 0.8 0.4 0.65 0.5" -> hat.vel
+"0 0 0 0 0 0 0 0 0 0 0 0 0 0 <0 1> 0"                                 -> hat.open
+// Brighter and more metal as the form rises; the length shimmers.
+6600 + form * 3400                        -> hat.color
+1200 + form * 1000                        -> hat.cutoff
+0.4 + form * 0.35                         -> hat.metal
+0.16 + shimmer * 0.1                      -> hat.decay
+"<250 250 250 330 250 250 250 [330 420]>" -> hat.freq
+0.12 + form * 0.1                         -> ride.hold
+8500 - form * 3000                        -> ride.color
+
+// ── the room and the echo ───────────────────────────────────────────────────
+2.2 + form * 1.3    -> room.size
+"<0.3 0.3 0.3 0.7>" -> echo.repeats
+
+// ── where it all goes ───────────────────────────────────────────────────────
+kick               -> out
+boom               -> out
+toms |> pan(-0.25) -> out
+snare              -> out
+rim  |> pan(-0.5)  -> out
+hat  |> pan(0.3)   -> out
+ride |> pan(0.6)   -> out
+
+clap -> echo
+rim  -> echo
+echo -> out
+
+snare -> room
+toms  -> room
+clap  -> room
+room  -> duck.in
+kick  -> duck.key
+duck  -> out

@@ -2,15 +2,15 @@
 //
 // `wasm-bindgen --target web` emits JS glue that creates a singleton
 // `new TextDecoder('utf-8')` and `new TextEncoder()` at module load.
-// `AudioWorkletGlobalScope` does not expose either constructor (Chrome
-// + Safari as of 2026), so importing `fugue_wasm.js` into the worklet
+// Some browsers' `AudioWorkletGlobalScope` exposes neither constructor,
+// so importing `fugue_wasm.js` into the worklet
 // throws `ReferenceError: TextDecoder is not defined`, which fails the
 // worklet module load, which makes `registerProcessor` never run, which
 // makes `new AudioWorkletNode(..., "fugue-processor", ...)` throw
 // `InvalidStateError: node name is not defined in AudioWorkletGlobalScope`.
 //
 // Registering this file as its own worklet module *before* `processor.js`
-// (see `main.js`) defines the globals on the worklet thread; the
+// (see `engine-core.js`) defines the globals on the worklet thread; the
 // subsequent `processor.js` load imports `fugue_wasm.js`, which now sees
 // the polyfilled constructors.
 //
