@@ -316,7 +316,7 @@ The tokens that parse inside a quote — one quote = one cycle = one bar:
 | `[a b]` | subdivide one step into a sub-sequence |
 | `[a,b]` | both at once: a chord on `voices N`; a side may be a row of steps |
 | `<a b>` | alternate — one per cycle |
-| `a*N` | play the step N× inside its slot, N whole (<a b>*2 plays a b each cycle) |
+| `a*N` | play the step N× inside its slot, N whole (`<a b>*2` plays a b each cycle) |
 | `a(3,8)` | three strikes spread as evenly as they go over eight steps |
 | `a(3,8,2)` | the same, turned two steps to the left; -2 turns it to the right |
 | `a?` | drop the step ~50% of cycles (a?p for prob p) |
@@ -580,7 +580,7 @@ bass                    -> out
 `|>` = takes the piped signal as its first arg. **Args are dimensioned**: `arg:Hz`
 needs a frequency literal (`8kHz`), `arg:s` a time (`220ms`), `arg:dB` a level
 (`-12dB`). A bare number is a dimensionless `Real` and **won't coerce** —
-`delay(0.25)` fails *expected Quantity<s>, found Real*; write `delay(250ms)`.
+`delay(0.25)` fails with `expected Quantity<s>, found Real`; write `delay(250ms)`.
 Unmarked args (q, mix, depth, drive, ratio, sustain, fb) are bare `Real`s.
 
 **A dB value is a level, not a gain.** It goes where a stage or a knob is in dB

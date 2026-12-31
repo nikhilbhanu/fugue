@@ -13,7 +13,7 @@ One quote is one cycle, and one cycle is one bar.
 | `[a b]` | subdivide one step into a sub-sequence |
 | `[a,b]` | both at once: a chord on `voices N`; a side may be a row of steps |
 | `<a b>` | alternate — one per cycle |
-| `a*N` | play the step N× inside its slot, N whole (<a b>*2 plays a b each cycle) |
+| `a*N` | play the step N× inside its slot, N whole (`<a b>*2` plays a b each cycle) |
 | `a(3,8)` | three strikes spread as evenly as they go over eight steps |
 | `a(3,8,2)` | the same, turned two steps to the left; -2 turns it to the right |
 | `a?` | drop the step ~50% of cycles (a?p for prob p) |

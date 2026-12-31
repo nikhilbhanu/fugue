@@ -128,7 +128,7 @@ process bass(note, gate) {  // a signal graph
     <tr><td><code class="cs-copy">[a b]</code></td><td>subdivide one step into a sub-sequence</td></tr>
     <tr><td><code class="cs-copy">[a,b]</code></td><td>both at once: a chord on `voices N`; a side may be a row of steps</td></tr>
     <tr><td><code class="cs-copy">&lt;a b&gt;</code></td><td>alternate — one per cycle</td></tr>
-    <tr><td><code class="cs-copy">a*N</code></td><td>play the step N× inside its slot, N whole (&lt;a b&gt;*2 plays a b each cycle)</td></tr>
+    <tr><td><code class="cs-copy">a*N</code></td><td>play the step N× inside its slot, N whole (`&lt;a b&gt;*2` plays a b each cycle)</td></tr>
     <tr><td><code class="cs-copy">a(3,8)</code></td><td>three strikes spread as evenly as they go over eight steps</td></tr>
     <tr><td><code class="cs-copy">a(3,8,2)</code></td><td>the same, turned two steps to the left; -2 turns it to the right</td></tr>
     <tr><td><code class="cs-copy">a?</code></td><td>drop the step ~50% of cycles (a?p for prob p)</td></tr>

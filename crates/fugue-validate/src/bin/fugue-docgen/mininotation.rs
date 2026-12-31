@@ -30,7 +30,7 @@ const TOKENS: &[MiniTok] = &[
     t("[a b]", "subdivide one step into a sub-sequence",         "[1 1] ~"),
     t("[a,b]", "both at once: a chord on `voices N`; a side may be a row of steps", "[1,1 1] ~"),
     t("<a b>", "alternate — one per cycle",                      "<1 ~>"),
-    t("a*N",   "play the step N× inside its slot, N whole (<a b>*2 plays a b each cycle)", "1*4"),
+    t("a*N",   "play the step N× inside its slot, N whole (`<a b>*2` plays a b each cycle)", "1*4"),
     t("a(3,8)", "three strikes spread as evenly as they go over eight steps", "1(3,8)"),
     t("a(3,8,2)", "the same, turned two steps to the left; -2 turns it to the right", "1(3,8,2) 1(3,8,-1)"),
     t("a?",    "drop the step ~50% of cycles (a?p for prob p)",  "1? 1? 1 1"),
