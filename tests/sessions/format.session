@@ -1,0 +1,26 @@
+# A format and the swap after it change nothing: a source and the same source
+# laid out another way are one patch, so every node, note and tail carries.
+source tidy
+| process keys(note, gate) voices 3 {
+|     cut = param.log(100Hz, 8kHz) 1kHz |> smooth(400ms)
+|     out = (saw(note) |> lpf(cut, 0.7)) * ar(5ms, 200ms, gate) * 0.2
+| }
+| process room(in: audio) { out = (in |> fdn8(2.0, 4kHz, 0.8)) * 0.3 }
+| "<Am7 Dm7>" |> n("0 ~ [2 1]? 4?") |> fast(4) |> degrade_by(0.3) -> keys
+|
+| keys -> room
+| keys -> out
+| room -> out
+edit wide tidy |> lpf(cut, 0.7) => |>lpf( cut,0.7 )
+edit messy wide -> room => ->   room
+start messy
+twin tidy
+play 1.3c
+swap tidy
+expect structural = 1
+play 2c
+expect same
+swap messy
+expect structural = 1
+play 2c
+expect same

@@ -1,0 +1,21 @@
+[package]
+name = "fugue-module"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The graph IR for fugue: the in-memory Module the compiler produces and the engine runs, with its verifier."
+keywords = ["audio", "dsp", "ir", "graph", "fugue"]
+categories = ["multimedia::audio", "compilers", "data-structures"]
+readme = "../../README.md"
+
+[features]
+default = ["std"]
+# Without it the crate is `no_std` with `alloc`.
+std = []
+
+[dependencies]
+# `ParamSpec` is reported as JSON by `fugue-play --check --json`.
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+blake3 = { version = "1", default-features = false }

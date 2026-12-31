@@ -1,0 +1,211 @@
+// undertow.fugue — a lush downtempo-jazz vamp.
+//
+// Bb minor (Bbm9, then Cm9 → Fm7): an e-piano comp swims through a phaser into
+// a long room, a sidechained bass walks the scale under it, busy degrading hats
+// and a masked ride keep time, and an FM lead breathes under a slow filter
+// sweep before trailing off into a frequency-shifted echo and the reverb.
+//
+// It's all one connected graph — a single kick ducks both the bass and the
+// room, three slow LFOs breathe the two filters and the FM depth, and the
+// e-piano and lead share one reverb. Read the instruments, then the score.
+
+tempo  = 106bpm
+motion = sine(0.05Hz)            // slow breath — e-piano cutoff
+sweep  = sine(0.04Hz)            // slower still — lead cutoff
+drift  = sine(0.06Hz)            // lead FM depth
+climb  = phasor(0.05Hz) * 500ms  // the lead's echo stretches for 20 s, then snaps back
+
+ridefill = "<~ ~ 1 1>"  // ride rests for the first half of the phrase
+hatfill  = "<1 ~ 1 ~>"  // hats breathe out every other bar
+
+// ── drums ───────────────────────────────────────────────────────────────
+process kick = drums.kick {
+    freq  = 48Hz
+    bend  = 0
+    punch = 0.1
+    body  = 0.35
+    decay = 85ms
+    snap  = 0.94
+    tick  = 1
+    color = 1.6kHz
+    air   = 0
+    drive = 5
+    level = 0.211
+}
+process rim(gate, trig) {
+    cut = param.log(1.2kHz, 3.5kHz) 2.2kHz |> smooth(10ms)
+    out = (noise(31) |> bpf(cut, 3.0)) * adsr(0.5ms, 32ms, 0.0, 6ms, gate, trig) * 0.267
+}
+process snare(gate, trig) {
+    cut = param.log(800Hz, 3kHz) 1.8kHz |> smooth(15ms)
+    out = (noise(7) |> bpf(cut, 1.1)) * adsr(1ms, 140ms, 0.0, 12ms, gate, trig) * 0.214
+}
+process ride(gate, trig) {
+    cut = param.log(3kHz, 8kHz) 6.5kHz |> smooth(20ms)
+    az  = param.lin(-1.0, 1.0)  0.0
+    out = (noise(21) |> bpf(cut, 0.8) |> binaural(az, 0.0))
+        * adsr(2ms, 220ms, 0.0, 280ms, gate, trig)
+        * 0.0891
+}
+process hat(gate, trig) {
+    tone = param.log(6kHz, 13kHz) 9kHz |> smooth(8ms)
+    out  = (noise(13) |> bpf(tone, 0.6) |> pan(0.2)) * adsr(1ms, 60ms, 0.0, 5ms, gate, trig) * 0.116
+}
+
+// ── e-piano — the harmony: eight poly voices, swept lpf into a slow phaser ──
+process epiano(note, gate, trig) voices 8 {
+    cut  = param.log(300Hz, 4kHz) 900Hz |> smooth(40ms)
+    tone = saw(note) |> lpf(cut, 0.5)
+    wide = tone |> phaser(0.08Hz, 0.8, 4)
+    az   = param.lin(-1.0, 1.0) 0.0
+    out  = (wide |> binaural(az, 0)) * adsr(18ms, 600ms, 0.55, 900ms, gate, trig) * 0.0802
+}
+
+// ── bass — a Bb-minor scale line, ladder + drive, ducked by the kick ──
+process bass(note, gate, trig, duck: audio) {
+    cut  = param.log(60Hz, 800Hz) 249Hz |> smooth(12ms)
+    body = square(note * 0.5) + karplus(note, 0.99, trig) + sine(note * 1.4978)
+        |> ladder(cut, 0.6)
+        |> tanh(1.6)
+    out  = body
+        * adsr(28ms, 200ms, 0.45, 500ms, gate, trig)
+        * (1.0 - 0.899 * env_follow(duck, 18ms))
+        * 0.0891
+}
+
+// ── lead — FM saw, swept resonant ladder + a little drive (shape) ─────────
+process lead(note, gate, trig) {
+    cut  = param.log(400Hz, 6kHz)   1.6kHz |> smooth(10ms)
+    fm   = param.lin(0Hz, 60Hz)     0Hz    |> smooth(40ms)
+    rel  = param.lin(100ms, 1000ms) 358ms
+    sus  = param.lin(0.0, 1.0)      0.0
+    bend = sine(note * 2.0) * fm  // FM shimmer, depth set from the score
+    body = saw_naive(note + bend) |> ladder(cut, 0.72) |> tanh(1.4)
+    az   = phasor(0.1Hz) * 2 - 1
+    out  = (body |> binaural(az, -az)) * adsr(80ms, 200ms, sus, rel, gate, trig) * 0.0579
+}
+
+// ── space — the shared room (fdn8), sidechained by the kick like the bass ──
+process space(in: audio, duck: audio) {
+    out = (in |> fdn8(2.2, 3.2kHz, 0.84)) * (1.0 - 0.506 * env_follow(duck, 24ms)) * 0.45
+}
+
+// ── echo — the bass's delay throw ───────────────────────────
+process echo(in: audio) {
+    feedback wl = in + 0.55 * delay(wl, 280ms)
+    feedback wr = in + 0.55 * delay(wr, 380ms)
+    out = (wl + 0.4 * wr, wr + 0.4 * wl) * 0.95
+}
+
+// ── shifter — single-sideband frequency shifter (a Hilbert pair) into a
+// feedback delay; see effects/frequency-shifter.fugue for how it works ──
+process shifter(in: audio) {
+    shift     = param.log(1Hz, 800Hz)  3Hz   |> smooth(15ms)
+    echo_time = param.lin(40ms, 800ms) 315ms |> smooth(15ms)
+    echo_fb   = param.lin(0.0, 0.88)   0.88  |> smooth(15ms)
+    sideband  = param.lin(0.0, 1.0)    1.00  |> smooth(20ms)
+    wet       = param.lin(0.0, 1.0)    1.00  |> smooth(50ms)
+    level     = param.lin(0.0, 1.0)    1.00  |> smooth(50ms)
+
+    dry = in
+
+    // ── Hilbert pair — symmetric 6+6 allpass cascade ─────────────
+    xi = dry
+        |> allpass_fc(52Hz)
+        |> allpass_fc(146Hz)
+        |> allpass_fc(480Hz)
+        |> allpass_fc(1.7kHz)
+        |> allpass_fc(5.7kHz)
+        |> allpass_fc(19kHz)
+    xq = dry
+        |> allpass_fc(21Hz)
+        |> allpass_fc(72Hz)
+        |> allpass_fc(300Hz)
+        |> allpass_fc(890Hz)
+        |> allpass_fc(3.2kHz)
+        |> allpass_fc(10kHz)
+
+    // ── carriers — sin from sine, cos from sin |> allpass_fc(f) ──
+    s_car = sine(shift)
+    c_car = s_car |> allpass_fc(shift)
+
+    // ── sideband mix ─────────────────────────────────────────────
+    sb      = 1.0 - 2.0 * sideband
+    shifted = xq * s_car * sb - xi * c_car
+
+    // ── echo — single delay tap with feedback ────────────────────
+    // Pre-attenuate slightly so a fully-wet, high-feedback setting stays bounded.
+    echo = delay_fb(shifted * 0.9, echo_time, echo_fb)
+
+    // ── wet/dry against the dry source ───────────────────────────
+    out = (dry * (1.0 - wet) + echo * wet) * 0.5 * level
+}
+
+// score
+// drums
+"<1 [1 1]> ~ ~ 1 ~ ~ 1 ~" -> kick
+
+"~ ~ 1 ~ ~ ~ 1 ~"
+    |> every(4, fast(2))
+    |> palindrome
+-> rim
+
+"~ ~ 1 ~"            -> snare
+"1*16" |> degrade    -> hat
+"~ ~ 1 ~" |> fast(4) -> ride
+
+// harmony
+"<Bbm9 [Cm9 Fm7]>? ~"
+    |> voicing
+    |> every(2, fast(2))
+-> epiano
+
+"0 ~ ~ 3 4 ~ ~ <6 7>"
+    |> scale("Bb:minor")
+    |> octave(-1)
+    |> fast(2)
+    |> chunk(2, early(2))
+    |> degrade_by(0.5)
+-> bass
+
+"<[8 ~ 11 ~ 6 ~ 8 ~] [11 ~ 8 ~ 10 ~ 6 ~]> 0 1 4"
+    |> scale("Bb:minor")
+    |> every(2, fast(4))
+    |> every(3, octave(1))
+    |> swing_by(4/100, 4)
+-> lead
+
+// modulation — each slow wave rests at the bottom of its knob, and the echo starts at
+// 315 ms and holds at the top of its climb until there is 40 ms again
+max(700Hz + motion * 450Hz, 300Hz)                             -> epiano.cut
+max(1200Hz + sweep * 1000Hz, 400Hz)                            -> lead.cut
+max(10Hz + drift * 22Hz, 0Hz)                                  -> lead.fm
+(climb, max(315ms, latch(500ms, climb > 250ms)))[climb < 40ms] -> shifter.echo_time
+max(sine(0.05Hz), 0)                                           -> lead.sus
+"<8000 11000 9000 12000>"                                      -> hat.tone
+"<0.1 -0.4 0.6 -0.3>"                                          -> ride.az
+"<-0.1 0.2 -0.6 0.3>"                                          -> epiano.az
+
+// sidechain — one kick ducks the bass and the reverb tail
+kick -> bass.duck
+kick -> space.duck
+
+// sends
+epiano -> space
+lead   -> space
+bass   -> echo
+snare  -> space
+lead   -> shifter
+
+// to the speakers
+kick              -> out
+rim  |> pan(0.25) -> out
+snare             -> out
+hat  * hatfill    -> out
+ride * ridefill   -> out
+lead              -> out
+bass              -> out
+epiano            -> out
+echo              -> out
+space             -> out
+shifter           -> out

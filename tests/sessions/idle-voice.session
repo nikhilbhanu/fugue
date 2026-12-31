@@ -1,0 +1,87 @@
+# A process that no pattern plays has one voice sounding, whatever its `voices`.
+# A key takes that voice over, as in a process of one voice, and more keys take more.
+blocks 128 64 1
+source one
+| tempo = 120bpm
+| process d(note, gate, trig) { out = 0.25 + gate * 0.5 }
+| d -> out
+source four
+| tempo = 120bpm
+| process d(note, gate, trig) voices 4 { out = 0.25 + gate * 0.5 }
+| d -> out
+start one
+play 100
+expect last = 0.25
+arm d
+note 60 on
+play 100
+expect last = 0.75
+notes off
+play 100
+expect last = 0.25
+note 62 on
+play 100
+expect last = 0.75
+start four
+play 100
+expect last = 0.25
+arm d
+note 60 on
+play 100
+expect last = 0.75
+notes off
+play 100
+expect last = 0.25
+note 62 on
+play 100
+expect last = 0.75
+note 64 on
+play 100
+expect last = 1.5
+
+# An instrument played by hand alone: a key does not take the voice whose note still rings.
+source keys
+| tempo = 120bpm
+| process k(note, gate) voices 4 { out = 0.25 * ar(1ms, 2s, gate) }
+| k -> out
+start keys
+arm k
+note 60 on
+play 24000
+expect last ~ 0.25 0.001
+note 60 off
+note 64 on
+play 480
+expect last > 0.45
+
+# An effect goes on for as long as it is sent something, also after a silence.
+source effect
+| tempo = 120bpm
+| process fx(in: audio) voices 4 { out = in * 0.5 }
+| live -> fx
+| fx   -> out
+start effect
+play 48000
+input 11
+play 4800
+expect loudest > 0.1
+
+# An edit that gives the drone a pattern ends the voice that sounded without one: it
+# then sounds as the file does from its start. One that takes the pattern out brings it back,
+# at the pitch it last had.
+source drone
+| tempo = 120bpm
+| process d(note, gate) voices 4 { out = 0.25 * (note < 1Hz) + 0.001 * note / 1Hz }
+| d -> out
+edit played drone d -> out => "~ ~ ~ ~" -> d
+| d -> out
+start drone
+play 100
+expect last = 0.25
+swap played
+expect structural = 0
+play 1000
+expect last = 0
+swap drone
+play 1000
+expect last = 0.25

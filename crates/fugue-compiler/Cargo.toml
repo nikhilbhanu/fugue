@@ -1,0 +1,27 @@
+[package]
+name = "fugue-compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The fugue language: parser, checker and compiler from .fugue source to a fugue-module Module."
+keywords = ["audio", "dsp", "language", "compiler"]
+categories = ["multimedia::audio", "compilers", "parser-implementations", "science"]
+readme = "../../README.md"
+
+[features]
+default = ["std"]
+# Without it the crate is `no_std` with `alloc`.
+std = ["fugue-kernel/std", "fugue-module/std", "fugue-pattern/std", "fugue-stdlib/std", "fugue-tonal/std"]
+
+[dependencies]
+fugue-kernel.workspace = true
+fugue-module.workspace = true
+fugue-pattern.workspace = true
+fugue-stdlib.workspace = true
+fugue-tonal.workspace = true
+
+[dev-dependencies]
+insta = "1"
+fugue-eval.workspace = true

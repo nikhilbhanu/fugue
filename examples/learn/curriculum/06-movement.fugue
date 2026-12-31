@@ -1,0 +1,22 @@
+// Lesson 6, movement: wire one thing into another. The kick routed into `pad.duck` ducks the pad on every
+// hit, and a slow sine moves the pad's filter.
+tempo = 120bpm
+
+process kick = drums.kick { freq = 50Hz; punch = 0.2; decay = 100ms; drive = 4; level = 0.2 }
+
+process pad(note, gate, trig, duck: audio) {
+    rate  = param.log(0.03Hz, 3Hz)  0.30Hz
+    depth = param.log(50Hz, 1200Hz) 430Hz
+    cut   = 800Hz + sine(rate) * depth
+    body  = (saw(note) + saw(note * 1.5)) |> ladder(cut, 0.4)
+    out   = body
+        * adsr(200ms, 400ms, 0.8, 800ms, gate, trig)
+        * (1.0 - 0.82 * env_follow(duck, 18ms))
+        * 0.12
+}
+
+"<Bbm9>" |> voicing -> pad
+"1 ~ ~ ~ 1 ~ ~ ~"   -> kick
+kick                -> pad.duck  // sidechain
+
+pad -> out

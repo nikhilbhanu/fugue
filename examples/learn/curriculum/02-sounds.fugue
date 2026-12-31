@@ -1,0 +1,13 @@
+// Lesson 2, sounds: build an instrument with one pipe. A raw saw goes through a filter and an envelope,
+// and the knobs are the parameters in the code.
+tempo = 112bpm
+
+process tone(note, gate, trig) {
+    cut = param.log(200Hz, 6kHz) 1100Hz
+    res = param.lin(0.5, 18)     6.0
+    atk = param.lin(2ms, 250ms)  6ms
+    dec = param.lin(40ms, 600ms) 140ms
+    out = (saw(note) |> lpf(cut, res)) * adsr(atk, dec, 0.2, 180ms, gate, trig) * 0.28
+}
+
+"c3 ~ eb3 ~ g3 c3 ~ bb2" -> tone -> out

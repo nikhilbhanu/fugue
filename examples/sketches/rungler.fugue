@@ -1,0 +1,29 @@
+// Rungler: two oscillators, and a shift register that one writes and the other clocks.
+// Its last three bits steer both. Locks into loops, falls out of them. After a circuit by Rob Hordijk.
+
+process rungler() {
+    slow  = param.log(0.5Hz, 200Hz) 4Hz
+    fast  = param.log(2Hz, 2kHz)    90Hz
+    chaos = param.lin(0, 1)         0.6
+    feedback {
+        let step = (b0 * 4 + b1 * 2 + b2) / 7  // three bits make eight levels
+        let one  = tri(slow * pow(2, step * 4 * chaos))
+        let two  = tri(fast * pow(2, step * 3 * chaos))
+        let tick = (one > 0) * (@1(one) <= 0)
+        a0       = (a0, two > 0)[tick]
+        a1       = (a1, a0)[tick]
+        a2       = (a2, a1)[tick]
+        a3       = (a3, a2)[tick]
+        a4       = (a4, a3)[tick]
+        b0       = (b0, a4)[tick]
+        b1       = (b1, b0)[tick]
+        b2       = (b2, b1)[tick]
+    }
+    pwm = (two > one) - 0.5
+    out = (pwm |> ladder(200Hz + 3kHz * step, 0.85)) * 0.5
+}
+process echo = fx.tape_echo { time = 420ms; repeats = 0.6; wobble = 6ms; mix = 0.35 }
+
+3Hz + sine(0.03Hz) * 2Hz   -> rungler.slow
+0.55 + sine(0.021Hz) * 0.4 -> rungler.chaos
+rungler                    -> echo -> out

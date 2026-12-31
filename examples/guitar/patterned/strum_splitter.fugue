@@ -1,0 +1,23 @@
+// One strum handed round three echoes: three rhythms that never strike together send it left, middle and right.
+// Try: let a chord ring, or strum without a break; every eighth of the bar goes to one of the three.
+tempo = 110bpm
+
+process left(in: audio, gate) {
+    time  = param.log(20ms, 1.3s) 409ms |> smooth(200ms)
+    echo  = param.lin(0, 1)       0.7   |> smooth(100ms)
+    level = param.lin(0, 2)       0.9   |> smooth(100ms)
+
+    part = in * (gate |> smooth(10ms) |> smooth(10ms))
+    out  = (part + (part |> delay(time)) * echo) * level
+}
+process middle = left { time = 273ms }
+process right = left { time = 545ms }
+
+"1 ~ ~ 1 ~ ~ 1 ~"  -> left
+"~ 1 ~ ~ 1 ~ ~ 1"  -> middle
+"~ ~ 1 ~ ~ 1 ~ ~"  -> right
+live               -> left
+live               -> middle -> out
+live               -> right
+left  |> pan(-0.8) -> out
+right |> pan(0.8)  -> out

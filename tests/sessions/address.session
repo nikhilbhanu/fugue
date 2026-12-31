@@ -1,0 +1,32 @@
+# One address per knob: what the score writes, the manifest lists and a host
+# sets. The two names here were one knob before (`a_b_cut`).
+source a
+| process a() {
+|     b_cut = param.lin(0.0, 1.0) 0.25
+|     out   = b_cut
+| }
+| process a_b() {
+|     cut = param.lin(0.0, 1.0) 0.5
+|     out = cut
+| }
+| a   -> out
+| a_b -> out
+start a
+knob a_b.cut 1
+play 1
+expect knob a.b_cut = 0.25
+expect knob a_b.cut = 1
+# So has a process called `main`.
+source m
+| process main(note, gate) {
+|     k   = param.lin(0.0, 1.0) 0.5
+|     out = note * ar(0.01ms, 0.01ms, gate) * k
+| }
+| "a4 a4" -> main -> out
+start m
+play 400
+expect last ~ 220 0.01
+knob main.k 1
+# The hand's line, 10 ms.
+play 480
+expect last ~ 440 0.01

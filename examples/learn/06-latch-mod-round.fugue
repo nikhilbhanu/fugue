@@ -1,0 +1,44 @@
+// `latch`, `mod`, `round`: a tune nobody wrote. Each strike takes a sample of a slow wave (`latch`),
+//   rounds it to a step of the scale (`round`), and `mod` finds which note of which octave that is.
+// Listen for: the glass voice climbs and falls in long arcs and is never out of the scale; the low
+//   voice does the same with noise, so it leaps. Same scale, two characters.
+// Change by hand: `scale = [0, 2, 3, 7, 9]` to `[0, 2, 4, 7, 9]`, and the whole piece is in the major.
+// Listen for 50 seconds.
+
+tempo = 88bpm
+
+steps = [0, 2, 3, 7, 9]
+
+// step 0 is the root, 5 the root an octave up, -1 the top note of the octave below
+pitch(degree) = pow(2, (steps[mod(degree, 5)] + 12 * floor(degree / 5)) / 12)
+
+process glass(gate, trig) {
+    arc    = sine(0.11Hz) * 5 + sine(0.37Hz) * 2.5
+    degree = round(latch(arc, trig))
+    freq   = 587.33Hz * pitch(degree)
+    ring   = adsr(2ms, 900ms, 0, 900ms, gate, trig)
+    out    = sine(freq + sine(freq * 3.01) * freq * ring * 0.8) * ring * 0.09
+}
+process low(trig) {
+    degree = round(latch(noise(5), trig) * 3)
+    freq   = 146.83Hz * pitch(degree)
+    out    = (karplus(freq, 0.996, @2(trig)) |> lpf(1.8kHz, 0.4)) * 0.4
+}
+process pad = synth.pad { attack = 1.5s; release = 3s; cutoff = 900Hz; level = 0.2 }
+process kick = drums.kick { decay = 260ms; level = 0.32 }
+process echo = fx.echo { repeats = 0.55; wet = 0.5 }
+process hall = fx.hall { level = 0.35 }
+
+"[1 1 1 1]*4" |> degrade_by(0.35)    -> glass
+"1 ~ ~ 1 ~ ~ 1 ~"                    -> low
+"<[d3,a3,e4] [d3,b3,f4]>" |> slow(2) -> pad
+"1 ~ ~ ~ 1 ~ ~ ~"                    -> kick
+
+glass -> echo -> out
+low   -> out
+pad   -> out
+kick  -> out
+glass -> hall
+low   -> hall
+pad   -> hall
+hall  -> out

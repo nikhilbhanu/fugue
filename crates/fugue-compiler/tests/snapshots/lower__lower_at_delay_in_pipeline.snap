@@ -1,0 +1,117 @@
+---
+source: crates/fugue-compiler/tests/lower.rs
+expression: graph_snapshot(&p)
+---
+Graph {
+    nodes: [
+        Node {
+            id: NodeId(
+                0,
+            ),
+            identity: ContentHash(
+                [
+                    123,
+                    100,
+                    143,
+                    207,
+                    20,
+                    71,
+                    139,
+                    219,
+                ],
+            ),
+            op: Input {
+                idx: 0,
+            },
+            source: SourceLoc {
+                start: 0,
+                end: 45,
+            },
+        },
+        Node {
+            id: NodeId(
+                1,
+            ),
+            identity: ContentHash(
+                [
+                    70,
+                    76,
+                    23,
+                    87,
+                    250,
+                    151,
+                    103,
+                    24,
+                ],
+            ),
+            op: Delay {
+                samples: 4,
+            },
+            source: SourceLoc {
+                start: 32,
+                end: 38,
+            },
+        },
+        Node {
+            id: NodeId(
+                2,
+            ),
+            identity: ContentHash(
+                [
+                    84,
+                    149,
+                    6,
+                    17,
+                    162,
+                    9,
+                    132,
+                    73,
+                ],
+            ),
+            op: Add,
+            source: SourceLoc {
+                start: 32,
+                end: 43,
+            },
+        },
+    ],
+    edges: [
+        Edge {
+            from: NodeId(
+                0,
+            ),
+            to: NodeId(
+                1,
+            ),
+            port: 0,
+        },
+        Edge {
+            from: NodeId(
+                1,
+            ),
+            to: NodeId(
+                2,
+            ),
+            port: 0,
+        },
+        Edge {
+            from: NodeId(
+                0,
+            ),
+            to: NodeId(
+                2,
+            ),
+            port: 1,
+        },
+    ],
+    inputs: [
+        NodeId(
+            0,
+        ),
+    ],
+    outputs: [
+        NodeId(
+            2,
+        ),
+    ],
+}

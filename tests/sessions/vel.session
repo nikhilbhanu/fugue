@@ -1,0 +1,77 @@
+# How hard a note is struck: it takes the step of `vel` that is current at its
+# strike, and holds it to its next one. The step is lit while it is current,
+# struck or not, as a knob's is.
+source a
+| tempo = 107bpm
+| process v(note, trig, vel) { out = vel }
+| "a2 ~ c3 e3"      -> v
+| "0.5 0.25 ~ 0.75" -> v.vel
+| v                 -> out
+edit b a "0.5 0.25 ~ 0.75" => "1 0.25 ~ 0.125"
+start a
+play 0.1c
+expect step v.vel = 0.5
+expect last = 0.5
+to 1.3c
+expect step v.vel = 0.25
+expect last = 0.5
+to 1.6c
+expect step v.vel = ~
+expect last = 0.25
+to 1.8c
+expect step v.vel = 0.75
+expect last = 0.75
+# What rings was struck before the edit.
+to 2.2c
+expect last = 0.5
+swap b
+play 1000
+expect last = 0.5
+to 2.6c
+expect last = 0.25
+to 2.8c
+expect last = 0.125
+to 3.1c
+expect last = 1
+# A key brings its own, which is all there is, and the pattern has the voice back after it.
+arm v
+to 3.8c
+expect last = 0.125
+note 60 on
+play 100
+expect last = 1
+note 60 off
+to 4.6c
+expect last = 0.25
+
+# Each voice of a chord struck note by note has its own. Three notes an octave
+# apart, held, and nothing left in the sum but the three strengths.
+source strummed
+| process p(gate, vel) voices 3 { out = vel * (ar(0.001ms, 0.001ms, gate) > 0.5) }
+| "[1 _ _ _, ~ 1 _ _, ~ ~ 1 _]" -> p
+| "0.5 0.25 0.125 1"            -> p.vel
+| p                             -> out
+start strummed
+play 0.2c
+expect last = 0.5
+to 0.45c
+expect last = 0.75
+to 0.9c
+expect last = 0.875
+
+# In one voice a strike takes over from the note that is held, with its own strength,
+# and its own end closes the gate: the first note, and its 0.5, do not come back.
+source lead
+| process l(note, gate, vel) { out = vel * gate + 0 * note / 1Hz }
+| "[c4 _ _ ~, ~ e4 ~ ~]" -> l
+| "0.5 0.25 0.75 ~"      -> l.vel
+| l                      -> out
+start lead
+play 0.2c
+expect last = 0.5
+to 0.45c
+expect last = 0.25
+to 0.6c
+expect last = 0
+to 1.2c
+expect last = 0.5

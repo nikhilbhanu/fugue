@@ -1,0 +1,87 @@
+// band-samples-you.fugue — a band that plays back pieces of what you just
+// played, in time.
+//
+// Drums and bass keep a groove. `chop` keeps the last two bars of your guitar
+// on a tape, and on every bar a pattern picks sixteenth-note slices out of the
+// bar you just finished and plays them on the grid: the band answers each of
+// your bars with a cut-up of it, one bar later. (Checked with a stimulus
+// whose every sixteenth has its own pitch: all 63 slices of bars 2–8 come
+// from the right sixteenth of the bar before, and start within 0.11 ms of
+// the grid.)
+//
+// How it slices: the tape is 4 s, two bars at 120 bpm, and records all the
+// time. In odd bars the record head fills the first half and the bar before
+// sits in the second half; in even bars the other way round. `half` (driven
+// by "<2 0>") says where that previous bar starts, and sixteenth k of it is
+// k × 0.125 s further on. Each hit of the drive jumps the play head there.
+//
+// Plug a guitar in (native: `fugue-play examples/live/band-samples-you.fugue
+// --input`): it is `chop`'s input, and you hear it dry through `chop` too.
+// With nothing plugged in, `ghost` plays a riff; set `ghost.level` to 0 to
+// play alone.
+
+tempo = 120bpm
+
+process chop(in: audio, gate, trig) {
+    slice = param.lin(0.0, 15.0) 0.0  // which sixteenth of the last bar
+    half  = param.lin(0.0, 4.0)  2.0  // where the last bar starts on the tape, in s
+    dry   = param.lin(0.0, 1.0)  0.6 |> smooth(100ms)
+    level = param.lin(0.0, 1.0)  0.8 |> smooth(50ms)
+
+    heads = in |> tape(1.0, 4s, half * 1s + slice * 0.125s, 1.0, trig)
+    out   = in * dry + heads * adsr(1ms, 60ms, 0.7, 15ms, gate, trig) * level
+}
+
+// a stand-in player: a riff that changes every bar
+process ghost(note, trig) {
+    level = param.lin(0.0, 1.0) 1.0
+    out   = (karplus(note, 0.995, trig) |> lpf(3.5kHz, 0.6)) * 0.5 * level
+}
+
+process kick = drums.kick {
+    freq  = 50Hz
+    bend  = 0
+    punch = 0.1
+    body  = 0.4
+    decay = 125ms
+    snap  = 0.94
+    tick  = 1
+    color = 1.6kHz
+    air   = 0
+    drive = 5
+    level = 0.15
+}
+process hat = drums.hat {
+    metal  = 0
+    cutoff = 4.2kHz
+    color  = 7kHz
+    q      = 0.5
+    tone   = 0.77
+    tick   = 0.1
+    snap   = 0.5
+    decay  = 40ms
+    hold   = 0.2
+    level  = 0.152
+}
+process bass(note, gate) {
+    out = (saw(note) |> ladder(500Hz, 0.4) |> tanh(1.5)) * ar(5ms, 150ms, gate) * 0.25
+}
+
+"<[e3 g3 a3 ~ b3 ~ d4 e4] [a3 ~ c4 d4 e4 ~ g4 e4] [d4 b3 ~ a3 g3 ~ e3 g3] [e4 d4 b3 a3 ~ g3 a3 b3]>"
+-> ghost
+live  -> chop.in
+ghost -> chop.in
+
+"1 ~ 1 ~ 1 ~ ~ 1 ~ 1 1 ~ 1 ~ 1 1"   -> chop
+"0 ~ 0 ~ 12 ~ ~ 6 ~ 3 3 ~ 8 ~ 14 2" -> chop.slice
+"<2 0>"                             -> chop.half
+
+"1 ~ ~ ~ 1 ~ ~ ~ 1 ~ ~ ~ 1 ~ ~ ~" -> kick
+"~ ~ 1 ~ ~ ~ 1 ~ ~ ~ 1 ~ ~ ~ 1 1" -> hat
+"<[e1 ~ e1 e2 ~ e1 ~ g1] [a1 ~ a1 a2 ~ a1 ~ c2] [d2 ~ d2 d1 ~ d2 ~ b1] [e1 ~ e1 e2 ~ g1 a1 b1]>"
+-> bass
+
+chop |> pan(0.2)  -> out
+kick              -> out
+hat  |> pan(-0.3) -> out
+bass              -> out

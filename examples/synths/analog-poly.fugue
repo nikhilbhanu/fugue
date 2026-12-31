@@ -1,0 +1,29 @@
+// analog-poly.fugue — a six-voice analog-style polysynth through a wet room.
+//
+// The synth is `synth.analog_poly` from the library: two morphing oscillators
+// and a sub, a high-pass into a self-oscillating low-pass, one bipolar filter
+// envelope, poly-mod and drift (`fugue-play --library synth.analog_poly` prints
+// its source, module by module). Beside it, `fx.lush`: chorus and a long hall
+// (its `echo` is at 0). The default panel is a two-saw hall pad: two saws +6 cents apart, slop,
+// the triangle sub, a slow filter bloom.
+//
+// Arm `poly` in the playground to play it from a MIDI keyboard.
+
+tempo = 96bpm
+
+process poly = synth.analog_poly
+
+// The effects, as a send beside the dry synth. A mono chain in its path would comb-filter the
+// harmony: the nulls of a fixed delay land on chord tones.
+process space = fx.lush
+
+// ── score ── a slow i–iv–VI–v pad. Other panels, set in the item's braces:
+//   strings — shape1/shape2 2, lfo_pw 0.4, lfo_rate 0.8Hz (and `space`'s depth 0.6)
+//   growl   — pm_osc2_osc1 0.4, det2 1.5, lp_env 0.6, f_atk 5ms, a_atk 5ms,
+//             and swap the feed for:
+// "0 3 [4 6] 3 7 [6 4] 3 0" |> scale("Bb:minor") |> octave(-1) |> fast(2) -> poly
+"<Bbm9 Ebm9 Gbmaj7 Fm9>" |> voicing |> slow(2) -> poly
+
+poly  * 0.62 -> out
+poly         -> space
+space * 0.62 -> out

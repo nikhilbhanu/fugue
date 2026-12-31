@@ -1,0 +1,29 @@
+// Sympathy: thirteen strings nobody touches. They ring when you sing, play or clap near them,
+// tuned in pure ratios to a drone on C sharp, like the lower strings of a sitar.
+//   fugue-play examples/live/sympathy.fugue --input
+// With nothing plugged in `player` picks a few notes: take out its lines to play alone.
+
+tempo = 60bpm
+
+process strings(in: audio) {
+    ring  = param.lin(0.9, 0.9995) 0.996 |> smooth(20ms)
+    ratio = [0.5, 0.75, 1, 1.125, 1.25, 1.40625, 1.5, 1.6875, 1.875, 2, 2.25, 2.5, 3]
+    hz    = par(i, 13, 138.6Hz * ratio[i])
+    x     = in |> hpf(100Hz, 0.7)
+    // the loop's own sample and the filter's lag come off the time, or the strings are flat
+    feedback s = x * 0.029 + (s |> lpf(6kHz, 0.3)) * ring |> delay(1 / hz - 1 / sr - 0.00005s)
+    // a flat bridge: the string's own swing moves its end, which spins off the buzz
+    buzz  = s |> delay(0.4ms + 0.3ms * clamp(s * 6, -1, 1))
+    wet   = s + buzz * 0.6
+    left  = sum(wet * [1, 0.3, 1, 0.3, 1, 0.3, 1, 0.3, 1, 0.3, 1, 0.3, 1])
+    right = sum(wet * [0.3, 1, 0.6, 1, 0.3, 1, 0.3, 1, 0.3, 1, 0.3, 1, 0.3])
+    out   = ((left + x, right + x) |> tanh(1)) * 0.5
+}
+
+process player = synth.pluck { decay = 0.99; level = 0.3 }
+
+"<[c#4 _ g#4 ~] [~ f4 d#4 _] [c#4 g#3 _ ~] [~ ~ a#4 g#4]>" -> player
+
+player        -> strings
+live          -> strings
+strings * 2.6 -> out

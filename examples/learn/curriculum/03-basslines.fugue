@@ -1,0 +1,9 @@
+// Lesson 3, basslines: numbers become notes. Note names in the pattern instead of `1`s, routed to a voice,
+// play pitches.
+tempo = 108bpm
+
+process bass(note, gate) {
+    out = (saw(note) |> ladder(900Hz, 0.5) |> tanh(1.8)) * ar(6ms, 160ms, gate) * 0.5
+}
+
+"a1 a1 ~ c2 ~ e2 d2 ~" -> bass -> out

@@ -1,0 +1,58 @@
+// `scan`: a memory of the last four seconds, read from any place in it. For two bars it listens to the harp;
+//   for the next two the harp is silent and the memory plays, from a place that moves back through it.
+// Listen for: the second half of every four bars is made only of the first: grains of the harp an octave up
+//   on the right, and backwards on the left. Nothing new is played.
+// Change by hand: `"<1 1 0 0>" -> memory.rec` to `"1"`, and it never stops listening.
+// Listen for 50 seconds.
+
+tempo = 120bpm
+
+// one grain after another: each is born at a new place near `where`, and lives `1 / rate`
+grain(x, rec, speed, where, rate, seed) {
+    life = phasor(rate)
+    born = @1(life) > life
+    from = where + latch(abs(noise(seed)), born) * 0.25s
+    move = speed - latch(rec, born)
+    out  = scan(x, rec, 4s, latch(from, born) + 0.6s + move * (1 - life) / rate)
+        * pow(sin(3.1415927 * life), 2)
+}
+
+process memory(in: audio) -> (audio, audio) {
+    rec   = param.step(0, 1)  1
+    where = param.lin(0s, 3s) 0s
+    level = param.lin(0, 2)   0 |> smooth(60ms)
+    up    = sum(par(i, 4, in |> grain(rec, 2, where, 3.1Hz + i * 0.43Hz, i + 1)))
+    back  = sum(par(i, 4, in |> grain(rec, -1, where, 1.3Hz + i * 0.21Hz, i + 11)))
+    out   = (up * 0.25 + back * 0.75, up * 0.75 + back * 0.25) * level
+}
+
+process harp = synth.pluck { decay = 0.998; cutoff = 5kHz; level = 0.3 }
+process pad = synth.pad { attack = 1s; release = 2s; level = 0.16 }
+process kick = drums.kick {
+    freq  = 50Hz
+    bend  = 0
+    punch = 0.2
+    decay = 170ms
+    drive = 4
+    level = 0.18
+}
+process hall = fx.hall { level = 0.4 }
+
+"<[0 2 4 7 9 7 4 2] [1 4 8 11 9 8 4 ~] ~ ~ [2 4 5 9 11 9 5 4] [0 3 4 7 ~ 10 9 7] ~ ~>"
+    |> scale("e:minpent")
+-> harp
+"<Em9 Em9 Cmaj9 Cmaj9 Am9 Am9 Bm7 Bm7>" |> voicing -> pad
+"<[1 ~ ~ 1] [1 ~ ~ ~]>"                            -> kick
+
+"<1 1 0 0>"                -> memory.rec
+"<0.15 0.15 1 1>"          -> memory.level
+3s * phasor(1 / (bar * 2)) -> memory.where
+
+harp       -> memory
+harp       -> out
+harp * 0.5 -> hall
+memory     -> out
+memory     -> hall
+pad        -> out
+kick       -> out
+hall       -> out

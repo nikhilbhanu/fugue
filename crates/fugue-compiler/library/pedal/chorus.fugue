@@ -1,0 +1,17 @@
+// A bucket-brigade chorus: one short delay that slides at an even pace, darker than the sound it doubles.
+// Modelled on a published analysis (fugue's NOTICE.md).
+
+process chorus(in: audio) {
+    rate  = param.log(0.1Hz, 3.5Hz) 0.8Hz
+    depth = param.lin(0, 1)         0.5 |> smooth(100ms)
+    mix   = param.lin(0, 1)         0.5 |> smooth(10ms)
+    level = param.lin(0, 2)         1.3 |> smooth(150ms)
+
+    // The delay moves on a triangle, so the copy has two pitches, a little sharp and then as much flat, and no more.
+    // The filters on each side of the chip leave it little over 6.7 kHz.
+    time = 5.12ms + 4.88ms * depth * abs(phasor(rate) * 2 - 1)
+    wet  = in |> delay(time) |> lpf(5.6kHz, 0.64) |> lpf(6.3kHz, 1.07)
+    out  = lerp(in, wet, mix) * level
+}
+
+live -> chorus -> out

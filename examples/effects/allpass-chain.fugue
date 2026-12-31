@@ -1,0 +1,28 @@
+// allpass-chain.fugue — four Schroeder allpasses in series, mixed with the dry.
+//
+// `allpass_1(x, time, coef)` passes every frequency at full level and only
+// shifts phase, by an amount that depends on frequency. Mixed back with the
+// dry saw, the frequencies where the chain is out of phase cancel: a set of
+// fixed notches (`ap_time` and `coef` move them; nothing sweeps them; the
+// stage `phaser` sweeps its own). `mix` blends dry and wet.
+
+tempo = 240bpm
+
+process main(gate) {
+    freq    = param.log(80Hz, 880Hz) 220Hz |> smooth(10ms)
+    coef    = param.lin(0.05, 0.95)  0.5   |> smooth(150ms)
+    ap_time = param.log(0.1ms, 5ms)  0.5ms
+    mix     = param.lin(0.0, 1.0)    0.5
+    attack  = param.log(1ms, 500ms)  50ms
+    release = param.log(10ms, 2s)    300ms
+
+    env = ar(attack, release, gate)
+    src = saw_naive(freq) * env
+    ap1 = allpass_1(src, ap_time, coef)
+    ap2 = allpass_1(ap1, ap_time, coef)
+    ap3 = allpass_1(ap2, ap_time, coef)
+    ap4 = allpass_1(ap3, ap_time, coef)
+    out = (src * (1.0 - mix) + ap4 * mix) * 0.72
+}
+
+"[[1 _ _ ~ ~] ~ ~ ~ ~] ~ ~ ~ ~ ~ ~ ~" -> main -> out

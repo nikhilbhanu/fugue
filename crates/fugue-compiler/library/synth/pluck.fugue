@@ -1,0 +1,18 @@
+// A plucked string: guitar-like picked lines and arpeggios, dark to bright.
+
+process pluck(note, trig, vel) voices 6 {
+    decay  = param.lin(0.9, 0.999)  0.996  // the string's loop: nearer 1 rings longer
+    cutoff = param.log(500Hz, 8kHz) 3.5kHz |> smooth(10ms)
+    level  = param.lin(0.0, 0.5)    0.45   |> smooth(50ms)
+
+    // A brighter string is louder: this takes some back, and is 1 at the default.
+    dry = (karplus(note, decay, trig) |> lpf(cutoff, 0.6)) * pow(3500Hz / cutoff, 0.25)
+
+    // Each note holds the `vel` it was struck with. What still rang at the old one is let go over 8 ms.
+    // `level` is the fader over all of it.
+    go  = adsr(0s, 8ms, 0, 8ms, 0, trig)
+    feedback rest = rest + (@1(dry) * (@1(vel) - vel) - rest) * (go >= 1)
+    out = (dry * vel + rest * go) * level
+}
+
+"a2 e3 a3 c4 e4 c4 a3 e3" -> pluck -> out

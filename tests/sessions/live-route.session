@@ -1,0 +1,88 @@
+# `live -> fx.in` names where the input goes: not the first audio port in the file.
+source a
+| process side(duck: audio) { out = duck * 0.0 }
+| process fx(in: audio) { out = in }
+| process dc() { out = 0.25 }
+| dc   -> side
+| live -> fx -> out
+| side -> out
+start a
+expect live = 1
+play 128
+expect loudest = 0
+input 7
+play 100
+expect last ~ 0.403088301 0.00000001
+# Two places at once, into the second port of a voice, and summed with a send.
+source two
+| process a(in: audio) { out = in }
+| process b(k: audio, in: audio) { out = in + k * 0.0 }
+| process dc() { out = 0.25 }
+| dc   -> b.k
+| dc   -> b.in
+| live -> a -> out
+| live -> b.in
+| b    -> out
+start two
+play 1
+expect last = 0.25
+input 7
+play 227
+expect last ~ 1.056176602 0.0000001
+# An edit that re-points `live` moves the input, with no host in it.
+edit three two live -> a -> out => a -> out
+| live -> a.in
+swap three
+play 100
+expect loudest > 0.5
+# No line takes it: the host has an input, and nothing of it is heard.
+source quiet
+| process fx(in: audio) { out = in }
+| process dc() { out = 0.25 }
+| dc -> fx -> out
+start quiet
+twin quiet
+expect live = 0
+input 7
+play 500
+expect same
+expect last = 0.25
+# With no line into it and none out of it, an effect is not played; a line each
+# way and the input is heard.
+source idle
+| process fx(in: audio) { out = in }
+edit wired idle { out = in } => { out = in }
+| live -> fx -> out
+start idle
+expect live = 0
+expect heard = 0
+input 7
+play 228
+expect loudest = 0
+swap wired
+play 1
+start wired
+expect live = 1
+expect heard = 1
+input 7
+play 228
+expect last ~ 0.403088301 0.00000001
+# Taken out of the mix, a process goes on unheard; sent again, it is heard from
+# where it has got to.
+source sent
+| process v { out = saw(110Hz) * 0.5 }
+| v -> out
+source kept
+| process v { out = saw(110Hz) * 0.5 }
+start sent
+twin sent
+play 5000
+swap kept
+expect structural = 1
+play 5000
+expect loudest = 0
+swap sent
+expect structural = 1
+play 5000
+expect same
+expect loudest > 0.4

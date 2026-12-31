@@ -1,0 +1,40 @@
+# The live input reaches the voice it is routed to, sample for sample, and a
+# swap moves nothing: neither the route nor what is in the echo.
+source wire
+| process fx(in: audio) { out = in }
+| live -> fx -> out
+start wire
+play 128
+expect loudest = 0
+input 7
+play 100
+# The noise's own value at sample 227: not the one before, nor a block's first.
+expect last ~ 0.403088301 0.00000001
+play 10000
+expect loudest > 0.49
+expect loudest < 0.5
+expect rms fx ~ 0.2887 0.005
+input off
+play 128
+expect loudest = 0
+
+source echo
+| process fx(in: audio) {
+|     feedback loop = (in + loop * 0.5) |> delay(150ms)
+|     out = (in + loop |> lpf(2000Hz, 0.7)) * 0.5
+| }
+| live -> fx -> out
+edit echo2 echo process => /* an edit */ process
+start echo
+twin echo
+input 7
+play 20000
+swap echo2
+expect structural = 1
+play 20000
+expect same
+expect loudest > 0.1
+input off
+play 20000
+expect same
+expect loudest > 0.005

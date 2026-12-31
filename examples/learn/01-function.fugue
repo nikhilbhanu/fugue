@@ -1,0 +1,62 @@
+// A function: `tine` is one electric-piano note and `throw` one echo, each written once and called three times.
+// Listen for: bass, keys and bell are plainly one family, and the bell's three echoes run at three
+//   speeds, each fading on its own: every call has a memory of its own.
+// Change by hand: `260ms` in `tine` to `1s`, and the bright start of all three instruments grows longer.
+// Listen for 40 seconds.
+
+tempo = 84bpm
+
+// two sines, one bending the other: `ratio` is where the ring sits, `bite` how hard the strike is
+tine(f, ratio, bite, gate, trig) {
+    ring = sine(f * ratio) * adsr(1ms, 260ms, 0.1, 200ms, gate, trig)
+    out  = sine(f + ring * f * bite)
+        + sine(f * 14) * adsr(1ms, 60ms, 0, 40ms, gate, trig) * bite * 0.06
+}
+
+throw(x, time, again) {
+    feedback y = (x + (y |> lpf(2.6kHz, 0.3)) * again) |> delay(time)
+    out = y
+}
+
+process bass(note, gate, trig) {
+    out = tine(note, 1, 1.6, gate, trig) * adsr(4ms, 500ms, 0.5, 120ms, gate, trig) * 0.22
+}
+process keys(note, gate, trig) voices 6 {
+    out = tine(note, 1, 0.9, gate, trig) * adsr(3ms, 1.4s, 0.25, 500ms, gate, trig) * 0.087
+}
+process bell(note, gate, trig) voices 4 {
+    out = tine(note, 3.5, 1.2, gate, trig) * adsr(1ms, 700ms, 0, 500ms, gate, trig) * 0.16
+}
+process throws(in: audio) {
+    left  = in |> throw(bar * 3/16, 0.6)
+    right = in |> throw(bar / 8, 0.45)
+    mid   = in |> throw(bar / 3, 0.7)
+    out   = (left + mid * 0.6, right + mid * 0.6) * 0.5
+}
+
+process kick = drums.kick {
+    freq  = 50Hz
+    bend  = 0
+    punch = 0.2
+    decay = 150ms
+    drive = 4
+    level = 0.18
+}
+process hat = drums.hat { decay = 60ms; level = 0.095 }
+process room = fx.room { level = 0.25 }
+
+"<Ebmaj9 Cm9 Abmaj9 Bb11>" |> n("0 ~ ~ 0 ~ 2 ~ ~") |> octave(-1)                   -> bass
+"~ <Ebmaj9 Cm9 Abmaj9 Bb11> ~ ~ ~ ~ <Ebmaj9 Cm9 Abmaj9 Bb11> ~" |> voicing         -> keys
+"<[~ ~ bb5 ~ ~ ~ ~ ~] [g5 ~ ~ ~ ~ ~ d5 ~] [~ ~ ~ c6 ~ ~ ~ ~] [~ ~ f5 ~ ~ g5 ~ ~]>" -> bell
+"1 ~ ~ ~ ~ 1 ~ ~"                                                                  -> kick
+"[~ 1]*4" |> swing_by(1/6, 8)                                                      -> hat
+
+bass               -> out
+keys |> pan(-0.15) -> out
+bell |> pan(0.2)   -> out
+bell               -> throws -> out
+keys               -> room
+bell               -> room
+room               -> out
+kick               -> out
+hat  |> pan(0.3)   -> out

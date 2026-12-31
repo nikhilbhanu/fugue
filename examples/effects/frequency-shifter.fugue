@@ -1,0 +1,118 @@
+// frequency-shifter.fugue — a frequency-shifting feedback echo.
+//
+// A frequency shifter is NOT a pitch shifter: it adds a constant number of
+// Hz to every partial, which breaks the harmonic ratios that make a sound
+// "musical". Put the shifted signal through a delay with feedback and each
+// echo sits further from the original: inharmonic, metallic, drifting.
+//
+// Single-sideband shifting is built from a Hilbert pair — two allpass
+// cascades whose outputs are roughly 90° apart across the audio band —
+// multiplied by quadrature carriers:
+//   USB (up-shift)   =  x_I · cos(ωt) − x_Q · sin(ωt)
+//   LSB (down-shift) =  x_I · cos(ωt) + x_Q · sin(ωt)
+// The `sideband` knob mixes between them; the middle position is plain ring
+// modulation (both sidebands present, a metallic clang).
+//
+// The cos/sin carrier pair is built without a phase argument: a first-order
+// allpass at its own cutoff frequency shifts that frequency by exactly −90°,
+// so
+//     allpass_fc(f) ( sin(2π·f·t) )  ≈  −cos(2π·f·t)
+// One sine + one allpass_fc gives quadrature for free.
+//
+// Knobs: `shift` (Hz), `echo_time`, `echo_fb`, `sideband` (0 = down,
+// 0.5 = ring mod, 1 = up), `wet`, `level`, and the `src_*` knobs of the
+// plucked chord that feeds it.
+//
+// Limits:
+//   • The Hilbert pair is twelve first-order allpasses (6 per path), cutoffs
+//     placed by numerical optimisation. Their analytic response at 48 kHz
+//     is 90° apart within 4.7° from 40 Hz to 16 kHz, so the unwanted sideband
+//     sits at least 27.8 dB below the wanted one (30 dB or more over 91% of
+//     that range, log-spaced). Fewer stages leak more of it.
+//   • `delay_fb` closes its feedback loop internally, so the shifter is not
+//     inside the loop: every echo is shifted once relative to the dry sound,
+//     not once more per repeat. (The library's `rig.barberpole` puts a shifter
+//     inside a `feedback` loop and gets the spiral.)
+
+tempo = 92bpm
+
+process shifter(gate) {
+    // ── source — a plucked stack with rich partials to shred ─────────────
+    src_root    = param.log(55Hz, 880Hz)   165Hz  |> smooth(20ms)
+    src_attack  = param.log(1ms, 50ms)     5ms
+    src_release = param.log(100ms, 4000ms) 1.4s
+    src_cutoff  = param.log(300Hz, 6kHz)   1.8kHz |> smooth(10ms)
+    src_q       = param.lin(0.1, 1.0)      0.5    |> smooth(10ms)
+    src_level   = param.lin(0.0, 1.0)      0.55   |> smooth(100ms)
+
+    // ── the shifter and its echo ─────────────────────────────────────────
+    shift     = param.log(1Hz, 800Hz)  47Hz  |> smooth(15ms)
+    echo_time = param.lin(40ms, 800ms) 280ms |> smooth(15ms)
+    echo_fb   = param.lin(0.0, 0.88)   0.62  |> smooth(100ms)
+    sideband  = param.lin(0.0, 1.0)    0.95  |> smooth(20ms)
+    wet       = param.lin(0.0, 1.0)    0.78  |> smooth(100ms)
+    level     = param.lin(0.0, 1.0)    0.55  |> smooth(100ms)
+
+    // chord: root, fifth, minor-seventh-ish — the shifter loves
+    // dense partials because each gets scattered independently
+    v1    = saw(src_root)
+    v2    = saw(src_root * 1.5)
+    v3    = saw(src_root * 1.78)
+    chord = (v1 + v2 + v3) * 0.2
+    env   = ar(src_attack, src_release, gate)
+    dry   = (chord * env) |> ladder(src_cutoff, src_q)
+
+    // ── Hilbert pair — symmetric 6+6 allpass cascade ─────────────
+    // xi gets the higher cutoffs (less lag), xq the lower (more lag), so Q
+    // lags I by about 90° (see the header for how close) and the Hartley
+    // convention x_Q ≈ HT(x_I) holds in sign.
+    xi = dry
+        |> allpass_fc(52Hz)
+        |> allpass_fc(146Hz)
+        |> allpass_fc(480Hz)
+        |> allpass_fc(1.7kHz)
+        |> allpass_fc(5.7kHz)
+        |> allpass_fc(19kHz)
+    xq = dry
+        |> allpass_fc(21Hz)
+        |> allpass_fc(72Hz)
+        |> allpass_fc(300Hz)
+        |> allpass_fc(890Hz)
+        |> allpass_fc(3.2kHz)
+        |> allpass_fc(10kHz)
+
+    // ── carriers — sin from sine, cos from sin |> allpass_fc(f) ─
+    // (allpass_fc at its own cutoff = exact −90°, so c_car ≈ −cos)
+    s_car = sine(shift)
+    c_car = s_car |> allpass_fc(shift)
+
+    // ── sideband mix ─────────────────────────────────────────────
+    //   USB =  x_I·cos − x_Q·sin
+    //   LSB =  x_I·cos + x_Q·sin
+    //   α·USB + (1−α)·LSB  =  x_I·cos + (1 − 2α)·x_Q·sin
+    // With c_car ≈ −cos the expression becomes
+    //   shifted = (1 − 2·sideband)·x_Q·s_car − x_I·c_car
+    // (overall sign is inaudible). At sideband = 0.5 the sin term
+    // vanishes and we get just x_I·cos — ring mod, both bands.
+    sb      = 1.0 - 2.0 * sideband
+    shifted = xq * s_car * sb - xi * c_car
+
+    // ── echo — single delay tap with feedback (not iterative) ────
+    // Pre-attenuate slightly so a fully-wet, high-feedback setting
+    // doesn't bloom past unity inside the loop.
+    echo = delay_fb(shifted * 0.9, echo_time, echo_fb)
+
+    // ── wet/dry against the dry source ───────────────────────────
+    // the 7.1 makes up for a quiet source, so this file plays as loud as the others
+    out = (dry * (1.0 - wet) + echo * wet) * src_level * level * 7.1
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// Score — sparse hits with a long release so each one blooms into the
+// shifter and feedback before the next arrives. Drag any param live.
+// Try: sideband near 0 or 1 = cleaner down/up shifts; sideband ≈ 0.5 =
+// ring-mod clang. shift under 10 Hz with mid echo_fb = a flange/phaser-like
+// flutter. shift at hundreds of Hz with echo_fb up = an inharmonic trail.
+// ─────────────────────────────────────────────────────────────────────
+
+"1 ~ ~ ~ ~ ~ ~ ~ ~ ~ 1 ~ ~ ~ ~ ~" -> shifter -> out

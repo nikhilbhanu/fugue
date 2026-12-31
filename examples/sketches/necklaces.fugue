@@ -1,0 +1,16 @@
+// Necklaces: spread k hits as evenly as they will go over n steps and you get the world's
+// drum patterns (Toussaint). Change one number at a time.
+
+tempo = 108bpm
+
+process bell = drums.hat { metal = 1; decay = 180ms; level = 0.3 }
+process low = drums.kick { decay = 260ms; level = 0.32 }
+process high = drums.snare { wires = 0.1; freq = 320Hz; decay = 120ms; level = 0.36 }
+
+"1(7,12)"                         -> bell  // the West African bell
+"1(3,8)"                          -> low   // tresillo
+"<1(5,8) 1(5,8) 1(5,12) 1(5,16)>" -> high  // cinquillo, a Venda clapping pattern, bossa nova
+
+bell * 0.9 |> pan(0.3)  -> out
+high * 1.2 |> pan(-0.3) -> out
+low                     -> out

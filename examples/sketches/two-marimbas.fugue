@@ -1,0 +1,19 @@
+// Two marimbas: one tune, two players, one of them a hair faster (Reich's phasing).
+// The right hand gains one step on the left every five bars or so and is home after 64.
+
+tempo = 100bpm
+
+tune = "d4 a4 e4 b4 d5 a4 fs4 e5 b4 d4 fs4 a4"
+
+process left(note, gate, trig) voices 4 {
+    out = sum(par(i, 3, sine(note * [1, 3.93, 9.2][i])
+                  * adsr(1ms, 500ms / (1 + 3 * i), 0, 60ms, gate, trig)
+                  * [1, 0.25, 0.08][i])) * 0.21
+}
+process right = left
+
+tune                -> left
+tune |> fast(65/64) -> right
+
+left  |> pan(-0.7) -> out
+right |> pan(0.7)  -> out

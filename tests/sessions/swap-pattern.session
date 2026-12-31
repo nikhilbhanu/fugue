@@ -1,0 +1,52 @@
+# When an edit to a pattern is heard: at the next step of the bar it is in. The
+# place in the bar stays, and a note or a knob's step already playing is not cut.
+source a
+| process v(note, gate) {
+|     k   = param.lin(0, 9) 0
+|     out = note + k * 1000Hz
+| }
+| "a4 a4 a4 a4" -> v
+| "1 1 1 1"     -> v.k
+| v             -> out
+edit b a "a4 a4 a4 a4" => "a5 a5 a5 a5"
+edit c b "1 1 1 1" => "2 2 2 2"
+start a
+play 1.125c
+swap c
+expect cycle ~ 1.125 0.00001
+play 1
+expect last = 1440
+to 1.25c
+expect last = 1440
+play 1
+expect last = 2880
+
+# A note that the edit takes away plays to its end; one the edit puts where the
+# bar has already been is first heard in the next.
+source long
+| process v(note, gate) { out = gate }
+| "a4 _ ~ ~" -> v
+| v          -> out
+edit gone long "a4 _ ~ ~" => "~ ~ ~ a4"
+start long
+play 0.25c
+swap gone
+to 0.5c
+expect last = 1
+play 1
+expect last = 0
+to 0.75c
+expect last = 0
+play 1
+expect last = 1
+edit early long "a4 _ ~ ~" => "~ a4 _ ~"
+start long
+play 0.375c
+swap early
+to 0.5c
+play 1
+expect last = 0
+to 1.25c
+expect last = 0
+play 1
+expect last = 1

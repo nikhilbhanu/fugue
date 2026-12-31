@@ -1,0 +1,34 @@
+// A groove that plays itself: an acid line, a kick and a hat, with an echo on the line.
+// Pots: cutoff, squelch, thump, echo.
+tempo = 124bpm
+
+process bass(note, gate, trig) {
+    cutoff  = param.log(80Hz, 4kHz) 400Hz |> smooth(20ms)
+    squelch = param.lin(0, 6)       3     |> smooth(20ms)
+    env = adsr(0s, 180ms, 0, 180ms, 0, trig)
+    out = (saw(note) |> ladder(min(cutoff * pow(2, env * squelch), 12kHz), 0.7) |> tanh(1.5)) * ar(2ms, 120ms, gate) * 0.24
+}
+
+process kick(trig) {
+    thump = param.log(60ms, 600ms) 220ms
+    env = adsr(0s, thump, 0, thump, 0, trig)
+    out = ((sine(45Hz + 180Hz * env * env * env) * env) |> tanh(2)) * 0.42
+}
+
+process echo(in: audio) {
+    amount = param.lin(0, 0.9) 0.35 |> smooth(20ms)
+    out = in + (in |> delay_fb(363ms, 0.55)) * amount
+}
+
+process hat(trig) {
+    out = (noise(3) |> hpf(7kHz, 0.7)) * adsr(0s, 40ms, 0, 40ms, 0, trig) * 0.13
+}
+
+"1 ~ ~ ~ 1 ~ ~ ~ 1 ~ ~ ~ 1 ~ ~ 1?"       -> kick
+"[~ 1]*4"                                -> hat
+"a1 a1 a2 [a1 c2] ~ a1 g1 <e1 e2>"       -> bass.note
+"1 1 1 1 ~ 1 1 1"                        -> bass.trig
+
+bass -> echo -> out
+kick -> out
+hat  -> out

@@ -1,0 +1,28 @@
+// A spring reverb: each echo is a chirp, for the highs run slower along a coil than the lows.
+// The law of its delay is modelled on a published analysis (fugue's NOTICE.md).
+
+drip(x) = x
+    |> allpass_1(5 / sr, -0.7)
+    |> allpass_1(5 / sr, -0.7)
+    |> allpass_1(5 / sr, -0.7)
+    |> allpass_1(5 / sr, -0.7)
+coil(x) = x |> drip |> drip |> drip |> drip
+
+process spring(in: audio) {
+    tail  = param.lin(0, 0.95)    0.9  |> smooth(20ms)
+    tone  = param.log(1kHz, 5kHz) 4kHz |> smooth(20ms)
+    mix   = param.lin(0, 1)       0.3  |> smooth(150ms)
+    level = param.lin(0, 2)       1.2  |> smooth(150ms)
+
+    // 32 all-passes hold each frequency back by its own time, most at 4 kHz, where the coil stops carrying sound: that
+    // is the drip. Two springs of 33 and 41 ms share the coil, and each time round smears the chirp further.
+    feedback {
+        wire = (in |> hpf(100Hz, 0.7))
+            + (ends |> delay(33ms)) * tail * 0.5
+            + (ends |> delay(41ms)) * tail * 0.5
+        ends = wire |> coil |> coil |> lpf(tone, 0.7)
+    }
+    out = lerp(in, ends, mix) * level
+}
+
+live -> spring -> out

@@ -1,0 +1,40 @@
+// Frozen breath: hold one instant of a voice for ever, without the flutter a loop has.
+// It reads the last 0.3 s from `scan` and lays twenty-four soft-edged pieces of it over each other,
+// each from its own place.
+//   fugue-play examples/live/frozen-breath.fugue --input
+// With nothing plugged in `singer` sings and `hold` is raised by the bar: take out its lines to sing alone.
+
+tempo = 60bpm
+
+piece(x, rec, i) {
+    rate = 6Hz + 0.31Hz * i
+    life = phasor(rate)
+    born = @1(life) > life
+    from = latch(abs(noise(i + 20)), born) * 110ms
+    out  = scan(x, rec, 1s, from + (1 - latch(rec, born)) * (1 - life) / rate + 20ms)
+        * (0.5 - 0.5 * cos(6.2832 * life))
+}
+
+process freeze(in: audio) {
+    hold  = param.step(0, 1) 0
+    still = hold |> smooth(80ms)
+    held  = sum(par(i, 24, in |> piece(1 - hold, i) |> pan(mod(i * 0.618, 1) * 2 - 1))) * 0.45
+    out   = in * (1 - still) + held * still
+}
+
+process singer(note, gate, trig) {
+    shake = 1 + sine(5.1Hz) * 0.008 + (noise(4) |> smooth(60ms)) * 0.02
+    cords = saw(note * shake) + noise(6) * 0.05
+    mouth = sum((cords |> bpf([700Hz, 1150Hz, 2900Hz], 0.85)) * [1, 0.6, 0.15])
+    out   = mouth * adsr(200ms, 300ms, 0.8, 400ms, gate, trig) * 0.24
+}
+process hall = fx.hall { level = 0.3 }
+
+"<[d3 _ f3 _] ~ ~ [c3 e3 g3 _] ~ ~>" -> singer
+"<[0 0 0 1] 1 1 [0 0 0 1] 1 1>"      -> freeze.hold
+
+singer -> freeze
+live   -> freeze
+freeze -> out
+freeze -> hall
+hall   -> out

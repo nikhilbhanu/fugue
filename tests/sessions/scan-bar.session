@@ -1,0 +1,79 @@
+# A `scan` as long as the bar, across an edit of the tempo: `len` glides to the new bar as
+# `bar` does, and what the head holds goes along. `out` is the size of the step from each
+# sample to the next: at most 0.0144 for the tone alone, and as many times more as the read
+# goes faster. (A bar that is to be `d` seconds longer sets out at `5 * d` seconds a second.)
+
+# Three places: in the bar, a quarter of it past its end (which is a quarter in), and
+# before now, which is the far end.
+source running
+| tempo = 120bpm
+| process v() {
+|     x   = sine(220Hz) * 0.5
+|     all = (scan(x, 1, bar, bar * 0.9), scan(x, 1, bar, bar * 1.25), scan(x, 1, bar / 2, bar * -0.1))
+|     out = max(abs(all[0] - @1(all[0])), max(abs(all[1] - @1(all[1])), abs(all[2] - @1(all[2]))))
+| }
+| v -> out
+edit slow running 120bpm => 90bpm
+edit fast running 120bpm => 180bpm
+start running
+play 240000
+# Two thirds of a second longer: the first place goes back at 3 s a second, so it is read at -2.
+swap slow
+expect structural = 1
+play 24000
+expect loudest > 0.005
+expect loudest < 0.029
+play 240000
+play 1000
+expect loudest ~ 0.0144 0.0001
+# 1.33 s shorter: it comes up at 6, and is read at 7.
+swap fast
+play 24000
+expect loudest < 0.101
+play 240000
+play 1000
+expect loudest ~ 0.0144 0.0001
+
+# To a bar of 4 s, in a buffer that has to be made longer; and past that, which is refused.
+source short
+| tempo = 120bpm
+| process v() {
+|     x   = sine(220Hz) * 0.5 |> scan(1, bar, bar * 0.6)
+|     out = abs(x - @1(x))
+| }
+| v -> out
+edit long short 120bpm => 60bpm
+edit over short 120bpm => 59bpm
+start short
+play 240000
+swap long
+play 24000
+expect loudest < 0.073
+play 240000
+play 1000
+expect loudest ~ 0.0144 0.0001
+refuse over `scan`'s `len` is 4.067s here, and its buffer holds at most 4s
+
+# Stopped after two bars and a half: what it holds is there at the new tempo.
+source stopped
+| tempo = 120bpm
+| process v() {
+|     feedback n = n + 1
+|     x   = sine(220Hz) * 0.5 |> scan(n < 240000, bar, bar / 2)
+|     out = abs(x - @1(x))
+| }
+| v -> out
+edit slower stopped 120bpm => 90bpm
+start stopped
+play 239000
+expect loudest > 0.01
+play 1200
+play 1000
+expect loudest = 0
+swap slower
+play 48000
+expect loudest > 0.005
+expect loudest < 0.0241
+play 240000
+play 1000
+expect loudest = 0

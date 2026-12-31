@@ -1,0 +1,13 @@
+// thick-fuzz.fugue: a sustaining wall of fuzz into a combo and a closed 4x12.
+//
+// The amp stays clean and the fuzz does the work: `fuzz.drive` is how long a note holds and
+// `fuzz.tone` goes from dark, through a scooped middle, to bright. Low riffs and long bends.
+// Plug a guitar in (`fugue-play --input`): with nothing plugged in it is silent.
+
+process fuzz = pedal.wall_fuzz { drive = 0.6; tone = 0.4; level = 0.7 }
+process stack = amp.clean_us { volume = 0.5; treble = 0.4; bass = 0.6; level = 0.6 }
+process box = cab.closed_412
+process room = fx.room { level = 0.12 }
+
+live -> fuzz -> stack -> box -> out
+box  -> room -> out

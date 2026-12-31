@@ -1,0 +1,10 @@
+# The flagship song, and an edit in the middle of it that changes nothing.
+source song examples/songs/undertow.fugue
+start song
+twin song
+play 1c
+swap song
+expect structural = 1
+play 1c
+expect same
+expect loudest > 0.1

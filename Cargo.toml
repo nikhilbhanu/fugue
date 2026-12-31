@@ -1,0 +1,71 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/fugue-kernel",
+    "crates/fugue-compiler",
+    "crates/fugue-eval",
+    "crates/fugue-module",
+    "crates/fugue-stdlib",
+    "crates/fugue-validate",
+    "host/native",
+    "host/web",
+    "crates/fugue-pattern",
+    "crates/fugue-tonal",
+    "host/bare-metal",
+    "crates/fugue-midi",
+]
+
+[workspace.package]
+version = "0.8.2"
+edition = "2024"
+license = "GPL-3.0-only"
+repository = "https://github.com/nikhilbhanu/fugue"
+authors = ["Nikhil Bhanu"]
+
+[workspace.dependencies]
+# The seven crates of the engine build without `std` (docs/DESIGN.md §22). A crate
+# that has it asks for it.
+fugue-kernel = { path = "crates/fugue-kernel", version = "0.8.2", default-features = false }
+fugue-compiler = { path = "crates/fugue-compiler", version = "0.8.2", default-features = false }
+fugue-eval = { path = "crates/fugue-eval", version = "0.8.2", default-features = false }
+fugue-module = { path = "crates/fugue-module", version = "0.8.2", default-features = false }
+fugue-stdlib = { path = "crates/fugue-stdlib", version = "0.8.2", default-features = false }
+fugue-pattern = { path = "crates/fugue-pattern", version = "0.8.2", default-features = false }
+fugue-tonal = { path = "crates/fugue-tonal", version = "0.8.2", default-features = false }
+fugue-midi = { path = "crates/fugue-midi", version = "0.8.2" }
+
+# Pure-Rust maths for every transcendental on the audio path
+# (`fugue_kernel::math`), so every platform renders the same bits.
+libm = "0.2.16"
+
+# Criterion as a workspace dev-dep so every crate adding benches
+# consumes the same version.
+criterion = { version = "0.5", default-features = false, features = ["html_reports", "cargo_bench_support"] }
+
+# The engine is optimised in dev and test builds: the render-heavy tests
+# (block exactness, example sweeps) are otherwise the whole wait. Debug
+# assertions and overflow checks stay on.
+[profile.dev.package.fugue-kernel]
+opt-level = 3
+[profile.dev.package.fugue-stdlib]
+opt-level = 3
+[profile.dev.package.fugue-pattern]
+opt-level = 3
+[profile.dev.package.fugue-eval]
+opt-level = 3
+
+# The engine for a board (`host/bare-metal`): small, since program memory is what a board
+# has least of, and no unwinding, since there is nothing there to unwind with.
+[profile.board]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+# The two crates where a board spends its time are built for speed; the rest stay small.
+# Measured on a Daisy Patch (STM32H750): about 10% less load in every patch for 848 bytes.
+[profile.board.package.fugue-kernel]
+opt-level = 3
+[profile.board.package.fugue-stdlib]
+opt-level = 3

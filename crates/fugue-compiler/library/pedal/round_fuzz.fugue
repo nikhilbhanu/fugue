@@ -1,0 +1,18 @@
+// A round, woolly fuzz of two germanium transistors that cleans up with the guitar's volume.
+//
+// A soft note passes clean; a loud one hits two hard rails, and leans on the first transistor so
+// that one side of the wave comes out wide and one narrow: that is `lean`. The fuzz also loads the
+// pickup, which is why opening `drive` lets the treble back in. Modelled on the published circuit
+// of a germanium fuzz, driven by a single-coil pickup (fugue's NOTICE.md). 1.0 in is 1 V.
+
+process round_fuzz(in: audio) {
+    drive = param.lin(0, 1) 0.5  |> smooth(20ms)
+    level = param.lin(0, 1) 0.35 |> smooth(150ms)
+
+    wide = 1 / (1.06 - drive)
+    load = rc_high(rc_low(in, 390Hz + 60Hz * wide), 7Hz * wide)
+    lean = max((load |> env_follow(20ms)) - 0.047, 0) * 0.73
+    out  = rc_high((load - lean) * 7.6 * wide |> rails(-0.2, 0.25), 50Hz) * level
+}
+
+live -> round_fuzz -> out

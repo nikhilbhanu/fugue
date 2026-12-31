@@ -1,0 +1,13 @@
+// A string that a gate plucks, in a small echo.
+// Pots: pitch, ring, tone, echo.
+process pluck(trig) {
+    pitch = param.log(32.703Hz, 1046.5Hz) 130.8Hz                 // five octaves over 0 to 5 V
+    ring  = param.lin(0.9, 0.999)         0.995
+    tone  = param.log(300Hz, 9kHz)        3kHz |> smooth(10ms)
+    echo  = param.lin(0, 0.8)             0.3  |> smooth(20ms)
+
+    string = karplus(pitch, ring, trig) |> lpf(tone, 0.6)
+    out    = (string + (string |> delay_fb(290ms, 0.45)) * echo) * 0.5
+}
+
+pluck -> out

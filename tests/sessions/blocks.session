@@ -1,0 +1,81 @@
+# The host's block size is not heard: the same timeline at every size gives
+# the same audio, peaks, knob values and steps on every `play` (the runner
+# compares them; one sample at a time is the reference). 107 bpm puts events at
+# every offset in a block, and 100 and 77 divide nothing. Every kind of route and
+# every kind of action is here, none of them on a block of 128.
+blocks 128 64 32 16 1 100 77
+source a
+| tempo = 107bpm
+| process keys(note, gate, trig) voices 3 {
+|     cut = param.log(100Hz, 8kHz) 1kHz |> smooth(30ms)
+|     out = (saw(note) |> lpf(cut, 0.7)) * adsr(3ms, 80ms, 0.4, 60ms, gate, trig) * 0.2
+| }
+| process acid(note, gate, trig) {
+|     bend = param.lin(0.0, 1.0) 0.0
+|     out  = (saw(note * (1.0 + bend)) |> ladder(900Hz, 0.5))
+|         * adsr(2ms, 90ms, 0.3, 40ms, gate, trig)
+|         * 0.2
+| }
+| process kick = drums.kick { freq = 50Hz; decay = 150ms; drive = 2 }
+| process hat(gate) { out = noise(7) * ar(1ms, 30ms, gate) * 0.1 }
+| process room(in: audio) {
+|     wet = param.lin(0.0, 1.0) 0.3
+|     feedback loop = (in + loop * 0.5) |> delay(61ms)
+|     out = (in + loop) * wet
+| }
+| holes = "1 [0 0.5] <1 0> 1"
+| lfo   = sine(0.7Hz)
+| "<Am7 Dm7>" |> n("0 ~ [2 1] 4?") |> fast(4)              -> keys
+| "200 [800 ~ 400] 3000" |> fast(3)                        -> keys.cut
+| "a1 _ [c2 a1] e2" |> fast(2)                             -> acid
+| "1 ~ [1 1 1] 1" |> fast(2)                               -> acid.trig
+| "0 [0.5 0.25] ~ 1" |> fast(3)                            -> acid.bend
+| "1 ~ 1 [1 1 1]" |> fast(2)                               -> kick
+| "1 0 1 1" |> fast(4) |> degrade_by(0.3) |> every(3, rev) -> hat
+| 0.4 + lfo * 0.2                                          -> room.wet
+| hat  * holes                                             -> out
+| acid * "1 [0.5 1 0.25] 1 [0 1]"                          -> out
+| keys                                                     -> room
+| kick                                                     -> out
+| live                                                     -> room
+| room                                                     -> out
+edit b a freq = 50Hz => freq = 55Hz
+| // moved
+edit c b hat  * holes => hat
+| process extra(gate) { out = sine(110Hz) * ar(5ms, 20ms, gate) * 0.05 }
+| "1*8" -> extra
+| extra -> out
+start a
+play 5003
+expect loudest > 0.05
+knob kick.level 0.1
+play 2001
+expect knob kick.level < 0.2
+input 11
+# Each hash: the same bits as when this file was written. Like the ones in
+# golden-renders.txt, they move only when a sound is meant to.
+play 9999
+expect hash = 4250519154
+swap b
+expect structural = 1
+play 7001
+mute hat on
+gain keys 0.6
+play 3001
+swap c
+expect structural = 0
+mute hat off
+input off
+arm acid
+note 45 on
+play 2503
+note 57 on
+play 2503
+note 45 off
+play 2503
+arm acid only
+play 2003
+notes off
+play 60001
+expect loudest > 0.05
+expect hash = 4089239805

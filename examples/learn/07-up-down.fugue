@@ -1,0 +1,49 @@
+// `up` and `down`: one lead through one hard clipper, and every two bars the clipper changes places,
+//   bare for two bars, then between `up` and `down` for two.
+// Listen for: in the bare bars, sour whistles under the high notes that move the wrong way when the note
+//   bends; in the other two the same drive, and mostly the note.
+// Change by hand: `"<0 0 1 1>" -> lead.clean` to `"0"` or `"1"` to hear one of them all the way.
+// Listen for 35 seconds.
+
+tempo = 104bpm
+
+clip(x) = clamp(x * 18, -1, 1)
+
+process lead(note, gate, trig) {
+    clean = param.step(0, 1) 0
+    feedback slide = slide + (note - slide) * 0.004
+    bend  = 1 + sine(5.4Hz) * 0.012 * adsr(300ms, 100ms, 1, 100ms, gate, trig)
+    x     = sine(slide * bend) + sine(slide * bend * 1.5) * 0.35  // a note and its fifth
+    bare  = @5(x |> clip)                                         // the other way is five samples late
+    over  = x |> up |> clip |> down
+    sound = lerp(bare, over, clean |> smooth(5ms))
+    out   = (sound |> lpf(9kHz, 0.3)) * adsr(4ms, 300ms, 0.7, 120ms, gate, trig) * 0.067
+}
+process bass = synth.acid_bass { cutoff = 260Hz; env_amt = 1.6; q = 0.4; level = 0.3 }
+process kick = drums.kick {
+    freq  = 50Hz
+    bend  = 0
+    punch = 0.2
+    decay = 150ms
+    drive = 4
+    level = 0.2
+}
+process snare = drums.snare { wires = 0.6; decay = 170ms; cutoff = 1kHz; tone = 0.9; level = 0.22 }
+process hat = drums.hat { decay = 45ms; level = 0.095 }
+process room = fx.room { level = 0.2 }
+
+"<[e6 _ g6 a6 _ b6 g6 e6] [d6 _ _ e6 _ b5 _ ~] [e6 _ g6 a6 _ b6 g6 e6] [d7 _ _ b6 _ e6 _ ~]>"
+-> lead
+"<0 0 1 1>"                                         -> lead.clean
+"<[e2 e2 ~ e2 g2 ~ a2 b2] [c2 c2 ~ c2 d2 ~ d2 b1]>" -> bass
+"1 ~ ~ 1 ~ 1 ~ ~"                                   -> kick
+"~ 1 ~ 1"                                           -> snare
+"1*8"                                               -> hat
+
+lead             -> out
+lead * 0.5       -> room
+bass             -> out
+kick             -> out
+snare            -> out
+hat  |> pan(0.3) -> out
+room             -> out

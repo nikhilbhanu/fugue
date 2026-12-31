@@ -1,0 +1,38 @@
+// Live cloud: the last four seconds of the microphone as thirty-two grains scattered from
+// side to side. Raise `hold` and the memory stops but the cloud goes on.
+//   fugue-play examples/live/live-cloud.fugue --input
+// With nothing plugged in `player` plays: take out its lines to play alone.
+
+tempo = 80bpm
+
+pitches = [0.5, 1, 1, 1.5, 2]  // the speeds a grain may have
+
+grain(x, rec, rate, where, spread, i) {
+    p     = fract(phasor(rate * (1 + 0.03 * i)) + i * 0.618)  // no two born together
+    new   = @1(p) > p
+    speed = latch(pitches[2.5 + 2.5 * noise(i + 100)], new)
+    from  = latch(where + spread * abs(noise(i + 200)), new)
+    side  = latch(noise(i + 300), new)
+    mono  = scan(x, rec, 4s, from + (speed - latch(rec, new)) * (1 - p) / rate)
+        * pow(sin(3.1416 * p), 2)
+        * latch(1, new)                                       // silent until it is first born
+    out   = mono |> pan(side)
+}
+
+process cloud(in: audio) {
+    hold    = param.step(0, 1)       0
+    density = param.log(0.5Hz, 20Hz) 3Hz  // grains a second in each lane
+    where   = param.lin(50ms, 3s)    700ms
+    spread  = param.lin(0s, 2s)      500ms
+    out     = sum(par(i, 32, in |> grain(1 - hold, density, where, spread, i))) * 0.9
+}
+
+process player = synth.pluck { decay = 0.998; level = 0.3 }
+
+"<[d4 a4 _ e4] [~ f4 c5 _] ~ [g4 ~ a4 _] ~ ~>" -> player
+"<0 0 0 0 1 1>"                                -> cloud.hold
+
+player       -> cloud
+live         -> cloud
+player * 0.9 -> out
+cloud        -> out

@@ -1,0 +1,11 @@
+[package]
+name = "fugue-midi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "MIDI bytes in, plain timed events for the fugue engine out, by a table that the host fills."
+keywords = ["audio", "music", "midi", "live-coding", "embedded"]
+categories = ["multimedia::audio", "embedded", "no-std"]
+readme = "README.md"

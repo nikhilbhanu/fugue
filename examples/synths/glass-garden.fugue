@@ -1,0 +1,32 @@
+// Glass garden: slow plucked notes, turned to glass by a process written here, in a huge reverb.
+tempo = 72bpm
+
+process pluck = synth.pluck { decay = 0.998; cutoff = 6kHz; level = 0.28 }
+process pad = synth.pad { attack = 2s; release = 4s; level = 0.16 }
+process space = fx.space { tail = 0.85; level = 0.75 }
+
+// The glass: a ring modulator, then two short echoes tuned to A and E, one on each side.
+process glass(in: audio) -> (audio, audio) {
+    ring  = param.lin(0, 1)        0.4   |> smooth(20ms)
+    pitch = param.log(200Hz, 4kHz) 880Hz |> smooth(20ms)
+    level = param.lin(0, 1)        0.52  |> smooth(20ms)
+    shine = in + in * sine(pitch) * ring
+    bells = shine |> delay_fb((1 / 440Hz - 1 / sr, 1 / 330Hz - 1 / sr), 0.8)  // less the loop's own sample
+    out   = (bells |> hpf(300Hz, 0.3)) * level
+}
+
+// The tune, in D major, over three slow chords.
+"<[0 4 7 9 11 9 7 4] [2 4 8 9 11 ~ 8 7] [5 7 9 12 11 9 ~ 7] [3 5 7 10 9 7 5 ~]>"
+    |> scale("D:major")
+    |> octave(1)
+-> pluck
+"<Dmaj9 Dmaj9 Bm9 Gmaj7>" |> voicing -> pad
+
+// The colour of the glass: its pitch moves with the chords, its amount drifts on its own.
+"<880 1174.7 987.8 740>" -> glass.pitch
+0.4 + sine(0.05Hz) * 0.3 -> glass.ring
+
+pluck -> glass -> space -> out
+glass -> out
+pad   -> space
+pad   -> out

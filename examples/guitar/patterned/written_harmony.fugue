@@ -1,0 +1,24 @@
+// A second guitar in harmony, with the interval written bar by bar: a third, a fourth, a fifth, and a walk back down.
+// Try: hold one note, or play a slow line in A minor. The note names are the interval above A.
+tempo = 80bpm
+
+process second(in: audio) {
+    to    = param.log(110Hz, 880Hz) 220Hz |> smooth(15ms)
+    level = param.lin(0, 1)         0.6   |> smooth(100ms)
+
+    // Two reads slide through the last 60 ms, half a slide apart, each silent as it jumps back.
+    slide = phasor((1 - to / 220Hz) / 60ms)
+    turn  = (slide, fract(slide + 0.5))
+    fade  = sin(turn * 3.14159)
+    out   = sum((in |> delay(2ms + turn * 60ms)) * fade * fade) * level
+}
+process dry(in: audio) {
+    level = param.lin(0, 1) 1 |> smooth(100ms)
+    out   = in * level
+}
+
+"<c4 d4 e4 [d4 c4 b3 c4]>" -> second.to
+live                       -> second
+live                       -> dry
+second |> pan(0.3)         -> out
+dry    |> pan(-0.3)        -> out

@@ -1,0 +1,3 @@
+# fugue-validate is the oracle and analysis harness, not the audio path: it
+# may use the std float methods the workspace clippy.toml refuses (stimuli
+# it builds are fed to both sides of a comparison).

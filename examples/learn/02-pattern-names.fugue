@@ -1,0 +1,44 @@
+// Named patterns and functions of a pattern: one line of music, `tune`, is played by three hands.
+// Listen for: the harp plays it, the bass walks it four times slower, the bells come in at the third bar and
+//   answer it backwards, and in every fourth bar the harp turns into the answer itself.
+// Change by hand: one number in `tune` (try the last `7` as `9`), and all three parts follow.
+// Listen for 45 seconds.
+
+tempo = 96bpm
+
+tune = "0 2 4 <7 8> 4 <2 5> [1 3] 7"
+key  = "d:dorian"
+rows = "<1 1 1 0>"
+
+answer(p, k) = p |> rev |> octave(k)
+walk(p, k) = p |> slow(4) |> octave(k)
+// `answer(0)` is a transform like any other, so `every` takes it. It would change bars 1, 5, 9: three bars early
+// and three bars late make that 4, 8, 12
+fourth(p) = p |> early(3) |> every(4, answer(0)) |> late(3)
+
+process harp = synth.pluck { cutoff = 4.5kHz; level = 0.38 }
+process bells = synth.pluck { cutoff = 7kHz; decay = 0.998; level = 0.2 }
+process bass(note, gate, trig) {
+    out = (tri(note) + saw(note) * 0.25 |> lpf(500Hz, 0.3))
+        * adsr(6ms, 300ms, 0.7, 400ms, gate, trig)
+        * 0.2
+}
+process pad = synth.pad { attack = 900ms; release = 2.5s; level = 0.18 }
+process kick = drums.kick { decay = 240ms; level = 0.3 }
+process hall = fx.hall { level = 0.35 }
+
+tune |> scale(key) |> octave(1) |> fourth                        -> harp
+tune |> scale(key) |> every(2, off(1/8, answer(1))) |> octave(1) -> bells
+tune |> scale(key) |> walk(-1)                                   -> bass
+"<Dm9 Dm9 G9 G9>" |> voicing                                     -> pad
+"1 ~ ~ ~ 1 ~ ~ ~"                                                -> kick
+
+harp  |> pan(-0.35)                  -> out
+bells * "<0 0 1 1 1 1>" |> pan(0.45) -> out
+bells * 0.8 * "<0 0 1 1 1 1>"        -> hall
+harp  * 0.5                          -> hall
+pad                                  -> hall
+bass                                 -> out
+pad                                  -> out
+kick  * rows                         -> out
+hall                                 -> out

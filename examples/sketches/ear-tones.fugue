@@ -1,0 +1,13 @@
+// Ear tones: only two high, plain sines are played. The low tune is made inside your ear,
+// from the difference between them. Needs speakers, and turning up: the file is quiet, for these tones are harsh. After Maryanne Amacher.
+
+tempo = 100bpm
+
+process pair(note, gate) {
+    top  = 2.6kHz
+    loud = ar(8ms, 30ms, gate)
+    out  = (sine(top) + sine(top + note)) * loud * 0.06
+}
+
+"<[a3 c4 e4 a4] [g3 b3 d4 g4] [f3 a3 c4 f4] [e3 gs3 b3 e4]>*2" -> pair
+pair                                                           -> out

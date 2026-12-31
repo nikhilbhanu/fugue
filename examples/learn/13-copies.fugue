@@ -1,0 +1,41 @@
+// A process made from another: `voice` is one singer, never sent anywhere; three processes are made from it.
+// Listen for: a round. The high singer starts, the middle one follows two bars later and the deep one two bars
+//   after that. One tune and one voice, but each has its own colour and breath, for each has its own knobs.
+// Change by hand: `sine(5Hz)` in `voice` to `sine(9Hz)`, and all three singers shake faster.
+// Listen for 50 seconds.
+
+tempo = 80bpm
+
+round = "<[a3 _ c4 _] [b3 a3 g3 _] [c4 _ e4 _] [d4 c4 b3 _] [e4 f4 g4 e4] [g4 _ d4 _] [a4 _ e4 c4] [b3 _ [g3 b3] _]>"
+
+process voice(note, gate, trig) {
+    open   = param.log(200Hz, 4kHz) 900Hz |> smooth(30ms)
+    reed   = param.lin(0.05, 0.5)   0.3   |> smooth(30ms)
+    breath = param.lin(0, 1)        0.3   |> smooth(30ms)
+    level  = param.lin(0, 1)        0.5   |> smooth(20ms)
+
+    feedback glide = glide + (note - glide) * 0.002
+    env = adsr(60ms, 400ms, 0.7, 260ms, gate, trig)
+    f   = glide * (1 + sine(5Hz) * 0.006 * adsr(600ms, 100ms, 1, 200ms, gate, trig))
+    x   = (pulse(f, reed) |> dc_block()) + saw(f * 1.003) * 0.4 + noise(3) * breath * 0.12
+    out = (x |> lpf(open * (0.6 + env), 0.35) |> lpf(open * 3, 0.3)) * env * level * 0.3
+}
+process high = voice { open = 1.5kHz; reed = 0.15; breath = 0.8; level = 0.5 }
+process middle = voice { level = 0.3 }
+process deep = voice { open = 520Hz; reed = 0.48; breath = 0.1; level = 0.2 }
+
+process drum = drums.kick { decay = 400ms; level = 0.3 }
+process hall = fx.hall { level = 0.4 }
+
+round |> octave(1)             -> high
+round |> late(2)               -> middle
+round |> late(4) |> octave(-1) -> deep
+"1 ~ ~ ~ ~ ~ 1 ~"              -> drum
+
+high   |> pan(-0.5)                                      -> out
+middle * "<0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1>" |> pan(0.5) -> out
+deep   * "<0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1>"             -> out
+high   * 0.7                                             -> hall
+middle * 0.6 * "<0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1>"       -> hall
+drum                                                     -> out
+hall                                                     -> out

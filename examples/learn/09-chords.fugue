@@ -1,0 +1,46 @@
+// Chords written note by note: `[c4,e4,g4]` plays its notes together, and a side may be a row of steps.
+// Listen for: the top note walks while the rest of the chord is held, and in the last bar all four walk
+//   down at once. A chord name can do neither: it has no say in which note is on top.
+// Change by hand: in the first chord, `g4 f4 eb4 d4` to `d4 eb4 f4 g4`: the tune on top turns round.
+// Listen for 45 seconds.
+
+tempo = 66bpm
+
+process keys = synth.keys voices 12 {
+    shape   = 0.35
+    cutoff  = 1.1kHz
+    env     = 0.25
+    attack  = 4ms
+    release = 700ms
+    level   = 0.65
+}
+process bass(note, gate, trig) {
+    out = (tri(note) + saw(note) * 0.25 |> lpf(420Hz, 0.3))
+        * adsr(6ms, 300ms, 0.7, 250ms, gate, trig)
+        * 0.18
+}
+process wash = synth.pad voices 12 { attack = 1.2s; release = 2s; cutoff = 800Hz; level = 0.18 }
+process trem = fx.phaser { rate = 0.3Hz; depth = 0.35; mix = 0.35 }
+process hall = fx.hall { level = 0.35 }
+process kick = drums.kick { decay = 220ms; level = 0.28 }
+process snap = drums.clap { claps = 1; decay = 120ms; level = 0.26 }
+
+// one bar to a line: a gospel turn in E flat, and back
+"<[[g3,bb3,d4,[g4 f4 eb4 d4]] _]
+  [[ab3,c4,eb4,[g4 _ ab4 bb4]] _]
+  [[g3,bb3,db4,[e4 g4 bb4 _]] [f3,ab3,c4,eb4,[ab4 c5]]]
+  [[ab3,c4,d4,f4] [[ab3 g3],[b3 bb3],[d4 db4],[f4 eb4]]]>" -> keys
+"<[g3,d4,f4] [ab3,eb4,g4] [bb3,e4,g4] [ab3,d4,f4]>" -> wash
+"<[eb2 _ _ bb1] [f2 _ _ ab2] [c2 _ f2 _] [bb1 _ _ d2]>" -> bass
+"1 ~ ~ ~ ~ 1 ~ ~" -> kick
+"~ 1 ~ 1" -> snap
+
+keys       -> trem -> out
+trem * 0.6 -> hall
+wash       -> hall
+wash       -> out
+bass       -> out
+kick       -> out
+snap       -> out
+snap * 0.4 -> hall
+hall       -> out

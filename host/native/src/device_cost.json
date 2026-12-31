@@ -1,0 +1,823 @@
+{
+ "builds": {
+  "m7-3": {
+   "nodes": {
+    "*": {"loop": 58.0, "loop-moving": 58.0, "moving": [72.0, 5.8], "still": [72.0, 5.8]},
+    "+": {"loop": 58.0, "loop-moving": 58.0, "moving": [72.0, 5.8], "still": [72.0, 5.8]},
+    "-": {"loop": 58.0, "loop-moving": 58.0, "moving": [72.0, 5.8], "still": [72.0, 5.8]},
+    "/": {"loop": 58.0, "loop-moving": 58.0, "moving": [72.0, 5.8], "still": [72.0, 5.8]},
+    ">": {"loop": 60.5, "loop-moving": 60.5, "moving": [71.9, 8.3], "still": [71.9, 8.3]},
+    "@": {"loop": 166.6, "loop-moving": 166.6, "moving": [64.0, 24.0], "still": [64.0, 24.0]},
+    "adsr": {
+     "loop-moving": 272.2,
+     "moving": [165.1, 114.1],
+     "still": [165.1, 114.1]
+    },
+    "allpass_1": {"loop": 295.0, "loop-moving": 295.0, "moving": [153.0, 149.0], "still": [153.0, 149.0]},
+    "allpass_fc": {"loop": 129.0, "loop-moving": 199.0, "moving": [108.0, 98.0], "still": [108.0, 28.0]},
+    "ar": {
+     "loop-moving": 196.2,
+     "moving": [114.1, 89.1],
+     "still": [114.1, 43.1]
+    },
+    "binaural_ear": {"loop": 315.0, "loop-moving": 742.0, "moving": [148.0, 601.0], "still": [148.0, 174.0]},
+    "bpf": {"loop": 213.0, "loop-moving": 355.0, "moving": [153.0, 209.0], "still": [153.0, 67.0]},
+    "chorus": {"loop": 447.0, "loop-moving": 433.1, "moving": [148.0, 292.1], "still": [148.0, 306.0]},
+    "comp_gain": {"loop": 533.0, "loop-moving": 655.0, "moving": [160.0, 502.0], "still": [160.0, 380.0]},
+    "cos": {"loop": 126.3, "loop-moving": 126.3, "moving": [86.0, 47.3], "still": [86.0, 47.3]},
+    "cos far": {"loop": 145.3, "loop-moving": 145.3, "moving": [86.0, 66.3], "still": [86.0, 66.3]},
+    "dc_block": {"loop": 104.0, "loop-moving": 104.0, "moving": [100.0, 9.8], "still": [100.0, 9.8]},
+    "delay": {"loop": 253.4, "loop-moving": 275.0, "moving": [153.0, 129.0], "still": [133.2, 102.8]},
+    "delay_fb": {"loop": 295.0, "loop-moving": 295.0, "moving": [153.0, 149.0], "still": [153.0, 149.0]},
+    "delay_mod": {"loop": 445.0, "loop-moving": 431.1, "moving": [160.0, 278.1], "still": [160.0, 292.0]},
+    "delay_thiran": {"loop": 175.0, "loop-moving": 175.0, "moving": [108.0, 74.0], "still": [108.0, 74.0]},
+    "env_follow": {"loop": 128.0, "loop-moving": 170.0, "moving": [106.0, 71.0], "still": [106.0, 29.0]},
+    "exp": {"loop": 145.9, "loop-moving": 145.9, "moving": [86.0, 66.9], "still": [86.0, 66.9]},
+    "fdn8": {"loop": 850.0, "loop-moving": 1449.0, "moving": [148.0, 1308.0], "still": [148.0, 709.0]},
+    "flanger": {"loop": 478.0, "loop-moving": 464.1, "moving": [160.0, 311.1], "still": [160.0, 325.0]},
+    "gain": {"loop": 52.0, "loop-moving": 52.0, "moving": [70.0, 4.5], "still": [70.0, 4.5]},
+    "hpf": {"loop": 216.0, "loop-moving": 357.0, "moving": [153.0, 211.0], "still": [153.0, 70.0]},
+    "karplus": {
+     "loop-moving": 282.0,
+     "moving": [149.0, 140.0],
+     "still": [149.0, 140.0]
+    },
+    "ladder": {"loop": 264.0, "loop-moving": 378.0, "moving": [153.0, 232.0], "still": [153.0, 118.0]},
+    "lpf": {"loop": 213.0, "loop-moving": 355.0, "moving": [153.0, 209.0], "still": [153.0, 67.0]},
+    "mem": {"loop": 44.0, "loop-moving": 44.0, "moving": [71.0, 4.8], "still": [71.0, 4.8]},
+    "noise": {
+     "moving": [88.1, 5.1],
+     "still": [88.1, 5.1]
+    },
+    "noise_pink": {
+     "moving": [92.1, 23.0],
+     "still": [92.1, 23.0]
+    },
+    "onepole_lp": {"loop": 115.0, "loop-moving": 115.0, "moving": [99.0, 23.0], "still": [99.0, 23.0]},
+    "op abs": {"loop": 50.0, "loop-moving": 50.0, "moving": [68.0, 4.5], "still": [68.0, 4.5]},
+    "op cos": {"loop": 89.3, "loop-moving": 89.3, "moving": [62.0, 46.3], "still": [62.0, 46.3]},
+    "op cos far": {"loop": 108.3, "loop-moving": 108.3, "moving": [62.0, 65.3], "still": [62.0, 65.3]},
+    "op floor": {"loop": 61.5, "loop-moving": 61.5, "moving": [58.0, 18.5], "still": [58.0, 18.5]},
+    "op ln": {"loop": 102.0, "loop-moving": 102.0, "moving": [58.0, 59.0], "still": [58.0, 59.0]},
+    "op max": {"loop": 63.0, "loop-moving": 63.0, "moving": [72.0, 10.8], "still": [72.0, 10.8]},
+    "op min": {"loop": 64.0, "loop-moving": 64.0, "moving": [72.0, 10.8], "still": [72.0, 10.8]},
+    "op pick": {"loop": 121.0, "loop-moving": 121.0, "moving": [77.0, 65.6], "still": [77.0, 65.6]},
+    "op pow": {"loop": 295.9, "loop-moving": 295.9, "moving": [69.0, 248.9], "still": [69.0, 248.9]},
+    "op sin": {"loop": 89.1, "loop-moving": 89.1, "moving": [62.0, 46.1], "still": [62.0, 46.1]},
+    "op sin far": {"loop": 108.8, "loop-moving": 108.8, "moving": [62.0, 65.8], "still": [62.0, 65.8]},
+    "op sqrt": {"loop": 103.0, "loop-moving": 103.0, "moving": [62.0, 60.0], "still": [62.0, 60.0]},
+    "op tan": {"loop": 158.8, "loop-moving": 158.8, "moving": [62.0, 115.8], "still": [62.0, 115.8]},
+    "op tan far": {"loop": 171.7, "loop-moving": 171.7, "moving": [62.0, 128.8], "still": [62.0, 128.8]},
+    "peak": {"loop": 350.0, "loop-moving": 578.0, "moving": [148.0, 437.0], "still": [148.0, 209.0]},
+    "phaser": {"loop": 745.8, "loop-moving": 731.9, "moving": [160.0, 578.9], "still": [160.0, 592.8]},
+    "phasor": {
+     "loop-moving": 162.6,
+     "moving": [117.6, 52.0],
+     "still": [117.6, 11.0]
+    },
+    "pulse": {
+     "loop-moving": 161.6,
+     "moving": [108.1, 60.6],
+     "still": [108.1, 60.6]
+    },
+    "saw": {
+     "loop-moving": 127.3,
+     "moving": [101.1, 33.1],
+     "still": [101.1, 33.1]
+    },
+    "saw_naive": {
+     "loop-moving": 117.2,
+     "moving": [101.1, 23.1],
+     "still": [101.1, 23.1]
+    },
+    "scan": {"loop": 367.0, "loop-moving": 393.2, "moving": [152.0, 248.2], "still": [152.0, 222.0]},
+    "sin": {"loop": 126.1, "loop-moving": 126.1, "moving": [86.0, 47.1], "still": [86.0, 47.1]},
+    "sin far": {"loop": 145.8, "loop-moving": 145.8, "moving": [86.0, 66.8], "still": [86.0, 66.8]},
+    "sine": {
+     "loop-moving": 154.4,
+     "moving": [91.8, 69.7],
+     "still": [91.8, 69.7]
+    },
+    "smooth": {"loop": 127.0, "loop-moving": 169.0, "moving": [106.0, 70.0], "still": [106.0, 28.0]},
+    "square": {
+     "loop-moving": 143.8,
+     "moving": [102.0, 48.7],
+     "still": [102.0, 48.7]
+    },
+    "tanh": {"loop": 188.9, "loop-moving": 188.9, "moving": [106.0, 89.9], "still": [106.0, 89.9]},
+    "tape": {"loop": 412.8, "loop-moving": 412.7, "moving": [170.0, 249.7], "still": [170.0, 249.8]},
+    "tape_sat": {"loop": 266.2, "loop-moving": 266.3, "moving": [108.0, 165.3], "still": [108.0, 165.2]},
+    "tremolo": {"loop": 304.0, "loop-moving": 285.1, "moving": [122.0, 170.1], "still": [122.0, 189.0]},
+    "tri": {
+     "loop-moving": 141.8,
+     "moving": [102.6, 46.2],
+     "still": [102.6, 46.2]
+    },
+    "vibrato": {"loop": 445.0, "loop-moving": 431.1, "moving": [148.0, 290.1], "still": [148.0, 304.0]}
+   },
+   "engine": {
+    "chunk": [36351, 0, 0.0],
+    "empty": [1560, 788, 100.8],
+    "knob": [0, 112, 7.8],
+    "lane": [0, 91, 27.8],
+    "pattern to knob": [5286, 242, 35.0],
+    "pattern": [723, -92, 0.0],
+    "process": [1338, 788, 92.2],
+    "signal to knob": [533, 555, 168.2],
+    "smooth knob": [0, 120, 9.8],
+    "step": [581, 0, 0.1],
+    "transform": [2521, 0, 0.0],
+    "voice": [0, 543, 57.6]
+   },
+   "program": {
+    "without_hot_swap": 627304,
+    "with_hot_swap": 665680
+   },
+   "stack": {"transform": 520, "bracket": 698, "none": 26880, "quote": 26880},
+   "checked": {"patches": 12, "cpu": [98, 160], "ram": [100, 103], "heap": 107, "stack": [100, 107], "busiest": 136}
+  },
+  "m7-s": {
+   "nodes": {
+    "*": {"loop": 56.0, "loop-moving": 56.0, "moving": [61.0, 10.0], "still": [61.0, 10.0]},
+    "+": {"loop": 56.0, "loop-moving": 56.0, "moving": [60.0, 10.0], "still": [60.0, 10.0]},
+    "-": {"loop": 56.0, "loop-moving": 56.0, "moving": [60.0, 10.0], "still": [60.0, 10.0]},
+    "/": {"loop": 56.0, "loop-moving": 56.0, "moving": [62.0, 10.0], "still": [62.0, 10.0]},
+    ">": {"loop": 58.6, "loop-moving": 58.6, "moving": [59.0, 12.6], "still": [59.0, 12.6]},
+    "@": {"loop": 145.8, "loop-moving": 145.8, "moving": [61.0, 24.0], "still": [61.0, 24.0]},
+    "adsr": {
+     "loop-moving": 480.0,
+     "moving": [322.0, 161.0],
+     "still": [322.0, 161.0]
+    },
+    "allpass_1": {"loop": 457.0, "loop-moving": 457.0, "moving": [281.0, 179.0], "still": [281.0, 179.0]},
+    "allpass_fc": {"loop": 294.0, "loop-moving": 371.0, "moving": [243.0, 131.0], "still": [243.0, 54.0]},
+    "ar": {
+     "loop-moving": 406.0,
+     "moving": [294.0, 115.0],
+     "still": [294.0, 73.0]
+    },
+    "binaural_ear": {"loop": 502.0, "loop-moving": 971.0, "moving": [292.0, 682.0], "still": [292.0, 213.0]},
+    "bpf": {"loop": 393.0, "loop-moving": 555.0, "moving": [297.0, 261.0], "still": [297.0, 99.0]},
+    "chorus": {"loop": 640.2, "loop-moving": 625.2, "moving": [292.0, 336.2], "still": [292.0, 351.2]},
+    "comp_gain": {"loop": 760.0, "loop-moving": 857.0, "moving": [307.0, 553.0], "still": [307.0, 456.0]},
+    "cos": {"loop": 128.1, "loop-moving": 128.1, "moving": [82.0, 49.1], "still": [82.0, 49.1]},
+    "cos far": {"loop": 162.2, "loop-moving": 162.2, "moving": [82.0, 83.2], "still": [82.0, 83.2]},
+    "dc_block": {"loop": 94.0, "loop-moving": 94.0, "moving": [86.0, 11.0], "still": [86.0, 11.0]},
+    "delay": {"loop": 230.8, "loop-moving": 423.0, "moving": [274.0, 152.0], "still": [222.5, 120.0]},
+    "delay_fb": {"loop": 453.0, "loop-moving": 453.0, "moving": [281.0, 175.0], "still": [281.0, 175.0]},
+    "delay_mod": {"loop": 650.2, "loop-moving": 635.2, "moving": [307.0, 331.2], "still": [307.0, 346.2]},
+    "delay_thiran": {"loop": 355.0, "loop-moving": 355.0, "moving": [245.0, 113.0], "still": [245.0, 113.0]},
+    "env_follow": {"loop": 290.0, "loop-moving": 339.0, "moving": [240.0, 102.0], "still": [240.0, 53.0]},
+    "exp": {"loop": 149.7, "loop-moving": 149.7, "moving": [82.0, 70.6], "still": [82.0, 70.6]},
+    "fdn8": {"loop": 1165.0, "loop-moving": 2019.0, "moving": [292.0, 1730.0], "still": [292.0, 876.0]},
+    "flanger": {"loop": 681.2, "loop-moving": 666.2, "moving": [307.0, 362.2], "still": [307.0, 377.2]},
+    "gain": {"loop": 51.0, "loop-moving": 51.0, "moving": [55.0, 8.0], "still": [55.0, 8.0]},
+    "hpf": {"loop": 403.0, "loop-moving": 562.0, "moving": [281.0, 284.0], "still": [281.0, 125.0]},
+    "karplus": {
+     "loop-moving": 444.0,
+     "moving": [277.0, 170.0],
+     "still": [277.0, 170.0]
+    },
+    "ladder": {"loop": 441.0, "loop-moving": 550.0, "moving": [281.0, 272.0], "still": [281.0, 163.0]},
+    "lpf": {"loop": 393.0, "loop-moving": 555.0, "moving": [297.0, 261.0], "still": [297.0, 99.0]},
+    "mem": {"loop": 40.0, "loop-moving": 40.0, "moving": [57.0, 7.0], "still": [57.0, 7.0]},
+    "noise": {
+     "moving": [72.0, 6.0],
+     "still": [72.0, 6.0]
+    },
+    "noise_pink": {
+     "moving": [74.0, 25.9],
+     "still": [74.0, 25.9]
+    },
+    "onepole_lp": {"loop": 281.0, "loop-moving": 281.0, "moving": [231.0, 53.0], "still": [231.0, 53.0]},
+    "op abs": {"loop": 49.0, "loop-moving": 49.0, "moving": [56.0, 8.0], "still": [56.0, 8.0]},
+    "op cos": {"loop": 90.1, "loop-moving": 90.1, "moving": [53.0, 47.1], "still": [53.0, 47.1]},
+    "op cos far": {"loop": 124.2, "loop-moving": 124.2, "moving": [53.0, 81.2], "still": [53.0, 81.2]},
+    "op floor": {"loop": 66.0, "loop-moving": 66.0, "moving": [53.0, 23.0], "still": [53.0, 23.0]},
+    "op ln": {"loop": 103.0, "loop-moving": 103.0, "moving": [54.0, 60.0], "still": [54.0, 60.0]},
+    "op max": {"loop": 60.0, "loop-moving": 60.0, "moving": [60.0, 15.0], "still": [60.0, 15.0]},
+    "op min": {"loop": 61.0, "loop-moving": 61.0, "moving": [61.0, 15.0], "still": [61.0, 15.0]},
+    "op pick": {"loop": 128.0, "loop-moving": 128.0, "moving": [77.0, 68.0], "still": [77.0, 68.0]},
+    "op pow": {"loop": 294.9, "loop-moving": 294.9, "moving": [60.0, 247.9], "still": [60.0, 247.9]},
+    "op sin": {"loop": 89.7, "loop-moving": 89.7, "moving": [53.0, 46.7], "still": [53.0, 46.7]},
+    "op sin far": {"loop": 124.2, "loop-moving": 124.2, "moving": [53.0, 81.2], "still": [53.0, 81.2]},
+    "op sqrt": {"loop": 127.0, "loop-moving": 127.0, "moving": [55.0, 84.0], "still": [55.0, 84.0]},
+    "op tan": {"loop": 165.0, "loop-moving": 165.0, "moving": [56.0, 122.0], "still": [56.0, 122.0]},
+    "op tan far": {"loop": 184.3, "loop-moving": 184.3, "moving": [56.0, 141.3], "still": [56.0, 141.3]},
+    "peak": {"loop": 605.0, "loop-moving": 842.0, "moving": [292.0, 553.0], "still": [292.0, 316.0]},
+    "phaser": {"loop": 973.6, "loop-moving": 958.7, "moving": [307.0, 654.7], "still": [307.0, 669.6]},
+    "phasor": {
+     "loop-moving": 172.4,
+     "moving": [121.4, 54.0],
+     "still": [121.4, 11.0]
+    },
+    "pulse": {
+     "loop-moving": 320.5,
+     "moving": [238.0, 85.5],
+     "still": [238.0, 85.5]
+    },
+    "saw": {
+     "loop-moving": 126.0,
+     "moving": [96.0, 33.0],
+     "still": [96.0, 33.0]
+    },
+    "saw_naive": {
+     "loop-moving": 113.0,
+     "moving": [93.0, 23.0],
+     "still": [93.0, 23.0]
+    },
+    "scan": {"loop": 559.0, "loop-moving": 586.6, "moving": [296.0, 293.6], "still": [296.0, 266.0]},
+    "sin": {"loop": 127.7, "loop-moving": 127.7, "moving": [82.0, 48.7], "still": [82.0, 48.7]},
+    "sin far": {"loop": 162.2, "loop-moving": 162.2, "moving": [82.0, 83.2], "still": [82.0, 83.2]},
+    "sine": {
+     "loop-moving": 158.2,
+     "moving": [86.9, 74.3],
+     "still": [86.9, 74.3]
+    },
+    "smooth": {"loop": 289.0, "loop-moving": 338.0, "moving": [240.0, 101.0], "still": [240.0, 52.0]},
+    "square": {
+     "loop-moving": 140.7,
+     "moving": [95.0, 48.7],
+     "still": [95.0, 48.7]
+    },
+    "tanh": {"loop": 358.5, "loop-moving": 358.5, "moving": [232.0, 129.5], "still": [232.0, 129.5]},
+    "tape": {"loop": 618.1, "loop-moving": 618.0, "moving": [326.0, 295.0], "still": [326.0, 295.1]},
+    "tape_sat": {"loop": 501.3, "loop-moving": 501.4, "moving": [281.0, 223.4], "still": [281.0, 223.3]},
+    "tremolo": {"loop": 534.2, "loop-moving": 517.2, "moving": [308.0, 212.2], "still": [308.0, 229.2]},
+    "tri": {
+     "loop-moving": 134.5,
+     "moving": [92.4, 45.2],
+     "still": [92.4, 45.2]
+    },
+    "vibrato": {"loop": 638.2, "loop-moving": 623.2, "moving": [292.0, 334.2], "still": [292.0, 349.2]}
+   },
+   "engine": {
+    "chunk": [44889, 0, 0.0],
+    "empty": [1518, 817, 122.0],
+    "knob": [0, 95, 13.0],
+    "lane": [0, 60, 37.0],
+    "pattern to knob": [6416, 501, 36.0],
+    "pattern": [647, -90, 0.0],
+    "process": [1342, 817, 111.0],
+    "signal to knob": [553, 801, 191.0],
+    "smooth knob": [0, 92, 30.0],
+    "step": [843, 0, 0.1],
+    "transform": [3004, 0, 0.0],
+    "voice": [0, 581, 61.6]
+   },
+   "program": {
+    "without_hot_swap": 320332,
+    "with_hot_swap": 339372
+   },
+   "stack": {"transform": 576, "bracket": 712, "none": 24320, "quote": 25088},
+   "checked": {"patches": 8, "cpu": [99, 133], "ram": [100, 103], "heap": 107, "stack": [100, 104], "busiest": 138}
+  },
+  "m4-3": {
+   "nodes": {
+    "*": {"loop": 62.0, "loop-moving": 62.0, "moving": [76.0, 5.8], "still": [76.0, 5.8]},
+    "+": {"loop": 62.0, "loop-moving": 62.0, "moving": [76.0, 5.8], "still": [76.0, 5.8]},
+    "-": {"loop": 62.0, "loop-moving": 62.0, "moving": [76.0, 5.8], "still": [76.0, 5.8]},
+    "/": {"loop": 62.0, "loop-moving": 62.0, "moving": [75.0, 5.8], "still": [75.0, 5.8]},
+    ">": {"loop": 47.0, "loop-moving": 47.0, "moving": [55.8, 10.5], "still": [55.8, 10.5]},
+    "@": {"loop": 166.5, "loop-moving": 166.5, "moving": [67.0, 25.0], "still": [67.0, 25.0]},
+    "adsr": {
+     "loop-moving": 319.2,
+     "moving": [202.1, 125.2],
+     "still": [202.1, 125.2]
+    },
+    "allpass_1": {"loop": 319.0, "loop-moving": 319.0, "moving": [160.0, 167.0], "still": [160.0, 167.0]},
+    "allpass_fc": {"loop": 138.0, "loop-moving": 3326.7, "moving": [114.0, 3220.8], "still": [114.0, 32.0]},
+    "ar": {
+     "loop-moving": 246.2,
+     "moving": [151.1, 103.1],
+     "still": [151.1, 54.2]
+    },
+    "binaural_ear": {"loop": 339.0, "loop-moving": 6753.5, "moving": [153.0, 6608.4], "still": [153.0, 194.0]},
+    "bpf": {"loop": 222.0, "loop-moving": 3483.7, "moving": [160.0, 3331.7], "still": [160.0, 70.0]},
+    "chorus": {"loop": 3629.5, "loop-moving": 3942.6, "moving": [153.0, 3797.0], "still": [153.0, 3484.5]},
+    "comp_gain": {"loop": 574.0, "loop-moving": 702.0, "moving": [167.0, 543.0], "still": [167.0, 415.0]},
+    "cos": {"loop": 1392.8, "loop-moving": 1392.8, "moving": [91.0, 1309.9], "still": [91.0, 1309.9]},
+    "cos far": {"loop": 2134.1, "loop-moving": 2134.1, "moving": [91.0, 2051.2], "still": [91.0, 2051.2]},
+    "dc_block": {"loop": 106.0, "loop-moving": 106.0, "moving": [103.0, 10.8], "still": [103.0, 10.8]},
+    "delay": {"loop": 263.8, "loop-moving": 284.0, "moving": [156.0, 136.0], "still": [136.8, 108.2]},
+    "delay_fb": {"loop": 311.0, "loop-moving": 311.0, "moving": [160.0, 159.0], "still": [160.0, 159.0]},
+    "delay_mod": {"loop": 3628.5, "loop-moving": 3941.6, "moving": [167.0, 3782.0], "still": [167.0, 3469.5]},
+    "delay_thiran": {"loop": 186.0, "loop-moving": 186.0, "moving": [111.0, 83.0], "still": [111.0, 83.0]},
+    "env_follow": {"loop": 136.0, "loop-moving": 179.0, "moving": [112.0, 75.0], "still": [112.0, 32.0]},
+    "exp": {"loop": 152.7, "loop-moving": 152.7, "moving": [91.0, 69.6], "still": [91.0, 69.6]},
+    "fdn8": {"loop": 881.0, "loop-moving": 1568.0, "moving": [153.0, 1423.0], "still": [153.0, 736.0]},
+    "flanger": {"loop": 3666.5, "loop-moving": 3979.3, "moving": [167.0, 3820.0], "still": [167.0, 3507.5]},
+    "gain": {"loop": 81.0, "loop-moving": 81.0, "moving": [94.0, 4.2], "still": [94.0, 4.2]},
+    "hpf": {"loop": 226.0, "loop-moving": 3486.7, "moving": [160.0, 3334.7], "still": [160.0, 74.0]},
+    "karplus": {
+     "loop-moving": 292.0,
+     "moving": [154.0, 146.0],
+     "still": [154.0, 146.0]
+    },
+    "ladder": {"loop": 278.0, "loop-moving": 3512.7, "moving": [160.0, 3360.7], "still": [160.0, 126.0]},
+    "lpf": {"loop": 222.0, "loop-moving": 3483.7, "moving": [160.0, 3331.7], "still": [160.0, 70.0]},
+    "mem": {"loop": 44.0, "loop-moving": 44.0, "moving": [75.0, 4.8], "still": [75.0, 4.8]},
+    "noise": {
+     "moving": [125.1, 5.2],
+     "still": [125.1, 5.2]
+    },
+    "noise_pink": {
+     "moving": [128.1, 23.0],
+     "still": [128.1, 23.0]
+    },
+    "onepole_lp": {"loop": 119.0, "loop-moving": 119.0, "moving": [102.0, 25.0], "still": [102.0, 25.0]},
+    "op abs": {"loop": 54.0, "loop-moving": 54.0, "moving": [71.0, 4.2], "still": [71.0, 4.2]},
+    "op cos": {"loop": 1357.8, "loop-moving": 1357.8, "moving": [65.0, 1308.9], "still": [65.0, 1308.9]},
+    "op cos far": {"loop": 2099.1, "loop-moving": 2099.1, "moving": [65.0, 2050.2], "still": [65.0, 2050.2]},
+    "op floor": {"loop": 48.9, "loop-moving": 48.9, "moving": [52.1, 16.0], "still": [52.1, 16.0]},
+    "op ln": {"loop": 106.0, "loop-moving": 106.0, "moving": [74.0, 54.0], "still": [74.0, 54.0]},
+    "op max": {"loop": 69.0, "loop-moving": 69.0, "moving": [76.0, 12.8], "still": [76.0, 12.8]},
+    "op min": {"loop": 70.0, "loop-moving": 70.0, "moving": [76.0, 12.8], "still": [76.0, 12.8]},
+    "op pick": {"loop": 112.6, "loop-moving": 112.6, "moving": [61.9, 69.9], "still": [61.9, 69.9]},
+    "op pow": {"loop": 319.9, "loop-moving": 319.9, "moving": [70.0, 266.9], "still": [70.0, 266.9]},
+    "op sin": {"loop": 1369.5, "loop-moving": 1369.5, "moving": [65.0, 1320.5], "still": [65.0, 1320.5]},
+    "op sin far": {"loop": 2096.9, "loop-moving": 2096.9, "moving": [65.0, 2047.9], "still": [65.0, 2047.9]},
+    "op sqrt": {"loop": 109.0, "loop-moving": 109.0, "moving": [65.0, 60.0], "still": [65.0, 60.0]},
+    "op tan": {"loop": 4309.7, "loop-moving": 4309.7, "moving": [65.0, 4258.8], "still": [65.0, 4258.8]},
+    "op tan far": {"loop": 5064.9, "loop-moving": 5064.9, "moving": [65.0, 5014.6], "still": [65.0, 5014.6]},
+    "peak": {"loop": 365.0, "loop-moving": 2951.4, "moving": [153.0, 2806.4], "still": [153.0, 220.0]},
+    "phaser": {"loop": 7084.2, "loop-moving": 7396.6, "moving": [167.0, 7237.7], "still": [167.0, 6925.2]},
+    "phasor": {
+     "loop-moving": 193.6,
+     "moving": [163.5, 53.1],
+     "still": [163.5, 13.1]
+    },
+    "pulse": {
+     "loop-moving": 189.4,
+     "moving": [135.5, 66.9],
+     "still": [134.4, 66.9]
+    },
+    "saw": {
+     "loop-moving": 164.3,
+     "moving": [138.1, 34.2],
+     "still": [138.1, 34.2]
+    },
+    "saw_naive": {
+     "loop-moving": 154.2,
+     "moving": [138.1, 24.1],
+     "still": [138.1, 24.1]
+    },
+    "scan": {"loop": 385.0, "loop-moving": 421.5, "moving": [157.0, 272.5], "still": [157.0, 236.0]},
+    "sin": {"loop": 1404.5, "loop-moving": 1404.5, "moving": [91.0, 1321.5], "still": [91.0, 1321.5]},
+    "sin far": {"loop": 2131.9, "loop-moving": 2131.9, "moving": [91.0, 2048.9], "still": [91.0, 2048.9]},
+    "sine": {
+     "loop-moving": 1457.2,
+     "moving": [128.6, 1336.4],
+     "still": [128.6, 1336.0]
+    },
+    "smooth": {"loop": 135.0, "loop-moving": 178.0, "moving": [112.0, 74.0], "still": [112.0, 31.0]},
+    "square": {
+     "loop-moving": 164.0,
+     "moving": [125.2, 53.0],
+     "still": [125.2, 53.0]
+    },
+    "tanh": {"loop": 202.1, "loop-moving": 202.1, "moving": [111.0, 99.1], "still": [111.0, 99.1]},
+    "tape": {"loop": 974.9, "loop-moving": 978.0, "moving": [176.0, 810.0], "still": [176.0, 806.9]},
+    "tape_sat": {"loop": 288.5, "loop-moving": 288.6, "moving": [113.0, 183.6], "still": [113.0, 183.5]},
+    "tremolo": {"loop": 3472.5, "loop-moving": 3785.6, "moving": [121.0, 3672.0], "still": [121.0, 3359.5]},
+    "tri": {
+     "loop-moving": 181.8,
+     "moving": [139.5, 50.2],
+     "still": [139.5, 50.2]
+    },
+    "vibrato": {"loop": 3627.5, "loop-moving": 3940.1, "moving": [153.0, 3795.0], "still": [153.0, 3482.5]}
+   },
+   "engine": {
+    "chunk": [35498, 0, 0.0],
+    "empty": [3444, 778, 115.0],
+    "knob": [0, 116, 7.8],
+    "lane": [0, 66, 41.8],
+    "pattern to knob": [6130, 244, 35.0],
+    "pattern": [687, -94, 0.0],
+    "process": [2939, 778, 104.5],
+    "signal to knob": [1483, 552, 1449.0],
+    "smooth knob": [0, 121, 9.8],
+    "step": [572, 0, 0.2],
+    "transform": [2466, 0, 0.0],
+    "voice": [0, 517, 69.5]
+   },
+   "program": {
+    "without_hot_swap": 645488,
+    "with_hot_swap": 683064
+   },
+   "stack": {"transform": 552, "bracket": 712, "none": 26112, "quote": 26880},
+   "checked": {"patches": 8, "cpu": [98, 135], "ram": [100, 103], "heap": 107, "stack": [100, 104], "busiest": 119}
+  },
+  "m4-s": {
+   "nodes": {
+    "*": {"loop": 56.0, "loop-moving": 56.0, "moving": [61.0, 10.0], "still": [61.0, 10.0]},
+    "+": {"loop": 56.0, "loop-moving": 56.0, "moving": [62.0, 10.0], "still": [62.0, 10.0]},
+    "-": {"loop": 56.0, "loop-moving": 56.0, "moving": [62.0, 10.0], "still": [62.0, 10.0]},
+    "/": {"loop": 56.0, "loop-moving": 56.0, "moving": [62.0, 10.0], "still": [62.0, 10.0]},
+    ">": {"loop": 41.1, "loop-moving": 41.1, "moving": [40.9, 14.8], "still": [40.9, 14.8]},
+    "@": {"loop": 152.4, "loop-moving": 152.4, "moving": [63.0, 24.0], "still": [63.0, 24.0]},
+    "adsr": {
+     "loop-moving": 517.1,
+     "moving": [350.0, 172.1],
+     "still": [350.0, 172.1]
+    },
+    "allpass_1": {"loop": 475.0, "loop-moving": 475.0, "moving": [283.0, 197.0], "still": [283.0, 197.0]},
+    "allpass_fc": {"loop": 297.0, "loop-moving": 3488.7, "moving": [243.0, 3250.8], "still": [243.0, 59.0]},
+    "ar": {
+     "loop-moving": 447.1,
+     "moving": [325.0, 127.1],
+     "still": [325.0, 84.1]
+    },
+    "binaural_ear": {"loop": 517.0, "loop-moving": 6992.5, "moving": [291.0, 6706.4], "still": [291.0, 231.0]},
+    "bpf": {"loop": 388.0, "loop-moving": 3667.7, "moving": [292.0, 3380.7], "still": [292.0, 101.0]},
+    "chorus": {"loop": 3825.0, "loop-moving": 4149.1, "moving": [291.0, 3862.5], "still": [291.0, 3539.0]},
+    "comp_gain": {"loop": 786.0, "loop-moving": 894.0, "moving": [305.0, 594.0], "still": [305.0, 486.0]},
+    "cos": {"loop": 1396.5, "loop-moving": 1396.5, "moving": [85.0, 1316.6], "still": [85.0, 1316.6]},
+    "cos far": {"loop": 2136.5, "loop-moving": 2136.5, "moving": [85.0, 2056.5], "still": [85.0, 2056.5]},
+    "dc_block": {"loop": 95.0, "loop-moving": 95.0, "moving": [89.0, 11.0], "still": [89.0, 11.0]},
+    "delay": {"loop": 246.6, "loop-moving": 434.0, "moving": [275.0, 164.0], "still": [224.0, 129.0]},
+    "delay_fb": {"loop": 467.0, "loop-moving": 467.0, "moving": [283.0, 189.0], "still": [283.0, 189.0]},
+    "delay_mod": {"loop": 3832.0, "loop-moving": 4156.1, "moving": [305.0, 3855.5], "still": [305.0, 3532.0]},
+    "delay_thiran": {"loop": 364.0, "loop-moving": 364.0, "moving": [245.0, 124.0], "still": [245.0, 124.0]},
+    "env_follow": {"loop": 293.0, "loop-moving": 343.0, "moving": [241.0, 107.0], "still": [241.0, 57.0]},
+    "exp": {"loop": 153.4, "loop-moving": 153.4, "moving": [85.0, 73.4], "still": [85.0, 73.4]},
+    "fdn8": {"loop": 1195.0, "loop-moving": 2138.0, "moving": [291.0, 1852.0], "still": [291.0, 909.0]},
+    "flanger": {"loop": 3869.0, "loop-moving": 4192.8, "moving": [305.0, 3892.5], "still": [305.0, 3569.0]},
+    "gain": {"loop": 74.0, "loop-moving": 74.0, "moving": [79.0, 8.0], "still": [79.0, 8.0]},
+    "hpf": {"loop": 406.0, "loop-moving": 3682.7, "moving": [283.0, 3404.7], "still": [283.0, 128.0]},
+    "karplus": {
+     "loop-moving": 447.0,
+     "moving": [277.0, 176.0],
+     "still": [277.0, 176.0]
+    },
+    "ladder": {"loop": 445.0, "loop-moving": 3672.7, "moving": [283.0, 3394.7], "still": [283.0, 167.0]},
+    "lpf": {"loop": 388.0, "loop-moving": 3667.7, "moving": [292.0, 3380.7], "still": [292.0, 101.0]},
+    "mem": {"loop": 40.0, "loop-moving": 40.0, "moving": [58.0, 7.0], "still": [58.0, 7.0]},
+    "noise": {
+     "moving": [104.0, 6.1],
+     "still": [104.0, 6.1]
+    },
+    "noise_pink": {
+     "moving": [106.0, 24.0],
+     "still": [106.0, 24.0]
+    },
+    "onepole_lp": {"loop": 278.0, "loop-moving": 278.0, "moving": [229.0, 54.0], "still": [229.0, 54.0]},
+    "op abs": {"loop": 49.0, "loop-moving": 49.0, "moving": [55.0, 8.0], "still": [55.0, 8.0]},
+    "op cos": {"loop": 1357.5, "loop-moving": 1357.5, "moving": [56.0, 1315.6], "still": [56.0, 1315.6]},
+    "op cos far": {"loop": 2097.5, "loop-moving": 2097.5, "moving": [56.0, 2055.5], "still": [56.0, 2055.5]},
+    "op floor": {"loop": 49.9, "loop-moving": 49.9, "moving": [38.1, 24.3], "still": [38.1, 24.3]},
+    "op ln": {"loop": 109.0, "loop-moving": 109.0, "moving": [56.0, 67.0], "still": [56.0, 67.0]},
+    "op max": {"loop": 63.0, "loop-moving": 63.0, "moving": [62.0, 17.0], "still": [62.0, 17.0]},
+    "op min": {"loop": 64.0, "loop-moving": 64.0, "moving": [62.0, 17.0], "still": [62.0, 17.0]},
+    "op pick": {"loop": 112.7, "loop-moving": 112.7, "moving": [55.9, 72.3], "still": [55.9, 72.3]},
+    "op pow": {"loop": 313.9, "loop-moving": 313.9, "moving": [62.0, 266.9], "still": [62.0, 266.9]},
+    "op sin": {"loop": 1368.8, "loop-moving": 1368.8, "moving": [56.0, 1326.7], "still": [56.0, 1326.7]},
+    "op sin far": {"loop": 2096.7, "loop-moving": 2096.7, "moving": [56.0, 2054.6], "still": [56.0, 2054.6]},
+    "op sqrt": {"loop": 127.0, "loop-moving": 127.0, "moving": [56.0, 85.0], "still": [56.0, 85.0]},
+    "op tan": {"loop": 4308.5, "loop-moving": 4308.5, "moving": [56.0, 4265.6], "still": [56.0, 4265.6]},
+    "op tan far": {"loop": 5064.8, "loop-moving": 5064.8, "moving": [56.0, 5022.5], "still": [56.0, 5022.5]},
+    "peak": {"loop": 609.0, "loop-moving": 3212.4, "moving": [291.0, 2926.4], "still": [291.0, 323.0]},
+    "phaser": {"loop": 7306.4, "loop-moving": 7629.8, "moving": [305.0, 7329.9], "still": [305.0, 7006.4]},
+    "phasor": {
+     "loop-moving": 204.2,
+     "moving": [155.4, 54.9],
+     "still": [155.4, 10.9]
+    },
+    "pulse": {
+     "loop-moving": 348.3,
+     "moving": [262.4, 95.8],
+     "still": [261.4, 95.8]
+    },
+    "saw": {
+     "loop-moving": 159.1,
+     "moving": [129.0, 35.1],
+     "still": [129.0, 35.1]
+    },
+    "saw_naive": {
+     "loop-moving": 148.1,
+     "moving": [128.0, 25.1],
+     "still": [128.0, 25.1]
+    },
+    "scan": {"loop": 570.0, "loop-moving": 608.0, "moving": [297.0, 316.0], "still": [297.0, 278.0]},
+    "sin": {"loop": 1407.8, "loop-moving": 1407.8, "moving": [85.0, 1327.7], "still": [85.0, 1327.7]},
+    "sin far": {"loop": 2135.7, "loop-moving": 2135.7, "moving": [85.0, 2055.6], "still": [85.0, 2055.6]},
+    "sine": {
+     "loop-moving": 1463.5,
+     "moving": [121.8, 1346.8],
+     "still": [121.8, 1346.3]
+    },
+    "smooth": {"loop": 292.0, "loop-moving": 342.0, "moving": [241.0, 106.0], "still": [241.0, 56.0]},
+    "square": {
+     "loop-moving": 158.9,
+     "moving": [116.1, 54.0],
+     "still": [116.1, 54.0]
+    },
+    "tanh": {"loop": 363.5, "loop-moving": 363.5, "moving": [230.0, 138.5], "still": [230.0, 138.5]},
+    "tape": {"loop": 1177.1, "loop-moving": 1180.2, "moving": [325.0, 860.2], "still": [325.0, 857.1]},
+    "tape_sat": {"loop": 514.5, "loop-moving": 514.6, "moving": [280.0, 239.6], "still": [280.0, 239.5]},
+    "tremolo": {"loop": 3704.0, "loop-moving": 4028.1, "moving": [298.0, 3734.5], "still": [298.0, 3411.0]},
+    "tri": {
+     "loop-moving": 170.4,
+     "moving": [127.4, 49.0],
+     "still": [127.4, 49.0]
+    },
+    "vibrato": {"loop": 3823.0, "loop-moving": 4146.6, "moving": [291.0, 3860.5], "still": [291.0, 3537.0]}
+   },
+   "engine": {
+    "chunk": [44755, 0, 0.0],
+    "empty": [3365, 1063, 129.0],
+    "knob": [0, 93, 13.0],
+    "lane": [0, 61, 45.0],
+    "pattern to knob": [7358, 502, 37.0],
+    "pattern": [622, -91, 0.0],
+    "process": [2905, 1063, 116.0],
+    "signal to knob": [1499, 1037, 1472.7],
+    "smooth knob": [0, 92, 31.0],
+    "step": [845, 0, 0.2],
+    "transform": [2993, 0, 0.0],
+    "voice": [0, 579, 66.6]
+   },
+   "program": {
+    "without_hot_swap": 329284,
+    "with_hot_swap": 347660
+   },
+   "stack": {"transform": 592, "bracket": 726, "none": 24320, "quote": 25088},
+   "checked": {"patches": 8, "cpu": [98, 133], "ram": [100, 103], "heap": 107, "stack": [100, 104], "busiest": 122}
+  },
+  "m33-3": {
+   "nodes": {
+    "*": {"loop": 64.0, "loop-moving": 64.0, "moving": [75.0, 5.8], "still": [75.0, 5.8]},
+    "+": {"loop": 64.0, "loop-moving": 64.0, "moving": [75.0, 5.8], "still": [75.0, 5.8]},
+    "-": {"loop": 64.0, "loop-moving": 64.0, "moving": [75.0, 5.8], "still": [75.0, 5.8]},
+    "/": {"loop": 64.0, "loop-moving": 64.0, "moving": [74.0, 5.8], "still": [74.0, 5.8]},
+    ">": {"loop": 46.3, "loop-moving": 46.3, "moving": [54.1, 8.5], "still": [54.1, 8.5]},
+    "@": {"loop": 156.0, "loop-moving": 156.0, "moving": [66.0, 25.0], "still": [66.0, 25.0]},
+    "adsr": {
+     "loop-moving": 311.2,
+     "moving": [202.1, 115.2],
+     "still": [202.1, 115.2]
+    },
+    "allpass_1": {"loop": 305.0, "loop-moving": 305.0, "moving": [159.0, 152.0], "still": [159.0, 152.0]},
+    "allpass_fc": {"loop": 136.0, "loop-moving": 3387.1, "moving": [113.0, 3280.2], "still": [113.0, 29.0]},
+    "ar": {
+     "loop-moving": 236.2,
+     "moving": [151.1, 91.2],
+     "still": [151.1, 44.2]
+    },
+    "binaural_ear": {"loop": 325.0, "loop-moving": 6854.5, "moving": [152.0, 6708.4], "still": [152.0, 179.0]},
+    "bpf": {"loop": 223.0, "loop-moving": 3544.1, "moving": [159.0, 3391.1], "still": [159.0, 70.0]},
+    "chorus": {"loop": 3670.7, "loop-moving": 3990.7, "moving": [152.0, 3844.2], "still": [152.0, 3524.7]},
+    "comp_gain": {"loop": 566.0, "loop-moving": 685.0, "moving": [166.0, 525.0], "still": [166.0, 406.0]},
+    "cos": {"loop": 1419.9, "loop-moving": 1419.9, "moving": [90.0, 1336.0], "still": [90.0, 1336.0]},
+    "cos far": {"loop": 2170.8, "loop-moving": 2170.8, "moving": [90.0, 2086.8], "still": [90.0, 2086.8]},
+    "dc_block": {"loop": 107.0, "loop-moving": 107.0, "moving": [102.0, 10.8], "still": [102.0, 10.8]},
+    "delay": {"loop": 245.8, "loop-moving": 274.0, "moving": [155.0, 125.0], "still": [135.8, 100.0]},
+    "delay_fb": {"loop": 297.0, "loop-moving": 297.0, "moving": [159.0, 144.0], "still": [159.0, 144.0]},
+    "delay_mod": {"loop": 3670.7, "loop-moving": 3990.7, "moving": [166.0, 3830.2], "still": [166.0, 3510.7]},
+    "delay_thiran": {"loop": 177.0, "loop-moving": 177.0, "moving": [110.0, 73.0], "still": [110.0, 73.0]},
+    "env_follow": {"loop": 134.0, "loop-moving": 177.0, "moving": [111.0, 72.0], "still": [111.0, 29.0]},
+    "exp": {"loop": 153.7, "loop-moving": 153.7, "moving": [90.0, 69.6], "still": [90.0, 69.6]},
+    "fdn8": {"loop": 876.0, "loop-moving": 1479.0, "moving": [152.0, 1333.0], "still": [152.0, 730.0]},
+    "flanger": {"loop": 3703.7, "loop-moving": 4023.5, "moving": [166.0, 3863.2], "still": [166.0, 3543.7]},
+    "gain": {"loop": 83.0, "loop-moving": 83.0, "moving": [93.0, 4.2], "still": [93.0, 4.2]},
+    "hpf": {"loop": 227.0, "loop-moving": 3547.1, "moving": [159.0, 3394.1], "still": [159.0, 74.0]},
+    "karplus": {
+     "loop-moving": 287.0,
+     "moving": [153.0, 140.0],
+     "still": [153.0, 140.0]
+    },
+    "ladder": {"loop": 279.0, "loop-moving": 3573.1, "moving": [159.0, 3420.1], "still": [159.0, 126.0]},
+    "lpf": {"loop": 223.0, "loop-moving": 3544.1, "moving": [159.0, 3391.1], "still": [159.0, 70.0]},
+    "mem": {"loop": 44.0, "loop-moving": 44.0, "moving": [74.0, 4.8], "still": [74.0, 4.8]},
+    "noise": {
+     "moving": [125.1, 5.2],
+     "still": [125.1, 5.2]
+    },
+    "noise_pink": {
+     "moving": [128.1, 23.0],
+     "still": [128.1, 23.0]
+    },
+    "onepole_lp": {"loop": 118.0, "loop-moving": 118.0, "moving": [101.0, 23.0], "still": [101.0, 23.0]},
+    "op abs": {"loop": 56.0, "loop-moving": 56.0, "moving": [70.0, 4.2], "still": [70.0, 4.2]},
+    "op cos": {"loop": 1385.9, "loop-moving": 1385.9, "moving": [64.0, 1335.0], "still": [64.0, 1335.0]},
+    "op cos far": {"loop": 2136.8, "loop-moving": 2136.8, "moving": [64.0, 2085.8], "still": [64.0, 2085.8]},
+    "op floor": {"loop": 49.3, "loop-moving": 49.3, "moving": [50.4, 15.4], "still": [50.4, 15.4]},
+    "op ln": {"loop": 108.0, "loop-moving": 108.0, "moving": [73.0, 54.0], "still": [73.0, 54.0]},
+    "op max": {"loop": 69.0, "loop-moving": 69.0, "moving": [75.0, 10.8], "still": [75.0, 10.8]},
+    "op min": {"loop": 70.0, "loop-moving": 70.0, "moving": [75.0, 10.8], "still": [75.0, 10.8]},
+    "op pick": {"loop": 109.1, "loop-moving": 109.1, "moving": [60.3, 65.9], "still": [60.3, 65.9]},
+    "op pow": {"loop": 321.9, "loop-moving": 321.9, "moving": [69.0, 266.9], "still": [69.0, 266.9]},
+    "op sin": {"loop": 1398.0, "loop-moving": 1398.0, "moving": [64.0, 1347.0], "still": [64.0, 1347.0]},
+    "op sin far": {"loop": 2134.6, "loop-moving": 2134.6, "moving": [64.0, 2083.6], "still": [64.0, 2083.6]},
+    "op sqrt": {"loop": 111.0, "loop-moving": 111.0, "moving": [64.0, 60.0], "still": [64.0, 60.0]},
+    "op tan": {"loop": 4375.8, "loop-moving": 4375.8, "moving": [64.0, 4322.9], "still": [64.0, 4322.9]},
+    "op tan far": {"loop": 5141.3, "loop-moving": 5141.3, "moving": [64.0, 5089.1], "still": [64.0, 5089.1]},
+    "peak": {"loop": 358.0, "loop-moving": 2999.1, "moving": [152.0, 2853.1], "still": [152.0, 212.0]},
+    "phaser": {"loop": 7191.0, "loop-moving": 7510.4, "moving": [166.0, 7350.6], "still": [166.0, 7031.0]},
+    "phasor": {
+     "loop-moving": 195.6,
+     "moving": [163.5, 53.1],
+     "still": [163.5, 13.1]
+    },
+    "pulse": {
+     "loop-moving": 185.9,
+     "moving": [135.2, 61.9],
+     "still": [134.1, 61.9]
+    },
+    "saw": {
+     "loop-moving": 166.3,
+     "moving": [138.1, 34.2],
+     "still": [138.1, 34.2]
+    },
+    "saw_naive": {
+     "loop-moving": 156.2,
+     "moving": [138.1, 24.1],
+     "still": [138.1, 24.1]
+    },
+    "scan": {"loop": 373.0, "loop-moving": 400.1, "moving": [156.0, 250.1], "still": [156.0, 223.0]},
+    "sin": {"loop": 1432.0, "loop-moving": 1432.0, "moving": [90.0, 1348.0], "still": [90.0, 1348.0]},
+    "sin far": {"loop": 2168.6, "loop-moving": 2168.6, "moving": [90.0, 2084.6], "still": [90.0, 2084.6]},
+    "sine": {
+     "loop-moving": 1485.5,
+     "moving": [128.6, 1362.7],
+     "still": [128.6, 1362.3]
+    },
+    "smooth": {"loop": 133.0, "loop-moving": 176.0, "moving": [111.0, 71.0], "still": [111.0, 28.0]},
+    "square": {
+     "loop-moving": 162.3,
+     "moving": [124.7, 50.0],
+     "still": [124.7, 50.0]
+    },
+    "tanh": {"loop": 198.0, "loop-moving": 198.0, "moving": [110.0, 94.0], "still": [110.0, 94.0]},
+    "tape": {"loop": 966.9, "loop-moving": 970.0, "moving": [175.0, 801.0], "still": [175.0, 797.9]},
+    "tape_sat": {"loop": 279.4, "loop-moving": 279.4, "moving": [112.0, 173.4], "still": [112.0, 173.4]},
+    "tremolo": {"loop": 3522.7, "loop-moving": 3842.7, "moving": [120.0, 3728.2], "still": [120.0, 3408.7]},
+    "tri": {
+     "loop-moving": 183.8,
+     "moving": [139.5, 50.2],
+     "still": [139.5, 50.2]
+    },
+    "vibrato": {"loop": 3668.7, "loop-moving": 3988.3, "moving": [152.0, 3842.2], "still": [152.0, 3522.7]}
+   },
+   "engine": {
+    "chunk": [35498, 0, 0.0],
+    "empty": [3475, 799, 102.2],
+    "knob": [0, 115, 7.8],
+    "lane": [0, 98, 29.5],
+    "pattern to knob": [6139, 244, 35.0],
+    "pattern": [687, -91, 0.0],
+    "process": [2969, 799, 92.8],
+    "signal to knob": [1491, 551, 1473.0],
+    "smooth knob": [0, 120, 9.8],
+    "step": [572, 0, 0.2],
+    "transform": [2466, 0, 0.0],
+    "voice": [0, 546, 57.8]
+   },
+   "program": {
+    "without_hot_swap": 643076,
+    "with_hot_swap": 681172
+   },
+   "stack": {"transform": 552, "bracket": 712, "none": 26112, "quote": 26880},
+   "checked": {"patches": 12, "cpu": [97, 161], "ram": [100, 103], "heap": 107, "stack": [100, 107], "busiest": 118}
+  },
+  "m33-s": {
+   "nodes": {
+    "*": {"loop": 59.0, "loop-moving": 59.0, "moving": [60.0, 10.0], "still": [60.0, 10.0]},
+    "+": {"loop": 59.0, "loop-moving": 59.0, "moving": [61.0, 10.0], "still": [61.0, 10.0]},
+    "-": {"loop": 59.0, "loop-moving": 59.0, "moving": [61.0, 10.0], "still": [61.0, 10.0]},
+    "/": {"loop": 59.0, "loop-moving": 59.0, "moving": [61.0, 10.0], "still": [61.0, 10.0]},
+    ">": {"loop": 41.5, "loop-moving": 41.5, "moving": [39.2, 12.9], "still": [39.2, 12.9]},
+    "@": {"loop": 139.9, "loop-moving": 139.9, "moving": [63.0, 24.0], "still": [63.0, 24.0]},
+    "adsr": {
+     "loop-moving": 510.0,
+     "moving": [350.0, 162.0],
+     "still": [350.0, 162.0]
+    },
+    "allpass_1": {"loop": 462.0, "loop-moving": 462.0, "moving": [282.0, 182.0], "still": [282.0, 182.0]},
+    "allpass_fc": {"loop": 296.0, "loop-moving": 3550.1, "moving": [242.0, 3310.2], "still": [242.0, 56.0]},
+    "ar": {
+     "loop-moving": 440.0,
+     "moving": [325.0, 117.0],
+     "still": [325.0, 74.0]
+    },
+    "binaural_ear": {"loop": 505.0, "loop-moving": 7093.5, "moving": [290.0, 6805.4], "still": [290.0, 217.0]},
+    "bpf": {"loop": 390.0, "loop-moving": 3729.1, "moving": [291.0, 3440.1], "still": [291.0, 101.0]},
+    "chorus": {"loop": 3867.2, "loop-moving": 4198.2, "moving": [290.0, 3909.7], "still": [290.0, 3579.2]},
+    "comp_gain": {"loop": 785.0, "loop-moving": 884.0, "moving": [304.0, 582.0], "still": [304.0, 483.0]},
+    "cos": {"loop": 1424.6, "loop-moving": 1424.6, "moving": [84.0, 1342.7], "still": [84.0, 1342.7]},
+    "cos far": {"loop": 2174.1, "loop-moving": 2174.1, "moving": [84.0, 2092.2], "still": [84.0, 2092.2]},
+    "dc_block": {"loop": 97.0, "loop-moving": 97.0, "moving": [88.0, 11.0], "still": [88.0, 11.0]},
+    "delay": {"loop": 226.6, "loop-moving": 426.0, "moving": [274.0, 154.0], "still": [223.2, 121.5]},
+    "delay_fb": {"loop": 455.0, "loop-moving": 455.0, "moving": [282.0, 175.0], "still": [282.0, 175.0]},
+    "delay_mod": {"loop": 3876.2, "loop-moving": 4207.2, "moving": [304.0, 3904.7], "still": [304.0, 3574.2]},
+    "delay_thiran": {"loop": 355.0, "loop-moving": 355.0, "moving": [244.0, 113.0], "still": [244.0, 113.0]},
+    "env_follow": {"loop": 293.0, "loop-moving": 343.0, "moving": [241.0, 104.0], "still": [241.0, 54.0]},
+    "exp": {"loop": 155.4, "loop-moving": 155.4, "moving": [84.0, 73.4], "still": [84.0, 73.4]},
+    "fdn8": {"loop": 1189.0, "loop-moving": 2044.0, "moving": [290.0, 1756.0], "still": [290.0, 901.0]},
+    "flanger": {"loop": 3907.2, "loop-moving": 4238.0, "moving": [304.0, 3935.7], "still": [304.0, 3605.2]},
+    "gain": {"loop": 77.0, "loop-moving": 77.0, "moving": [79.0, 8.0], "still": [79.0, 8.0]},
+    "hpf": {"loop": 408.0, "loop-moving": 3744.1, "moving": [282.0, 3464.1], "still": [282.0, 128.0]},
+    "karplus": {
+     "loop-moving": 441.0,
+     "moving": [277.0, 170.0],
+     "still": [277.0, 170.0]
+    },
+    "ladder": {"loop": 447.0, "loop-moving": 3734.1, "moving": [282.0, 3454.1], "still": [282.0, 167.0]},
+    "lpf": {"loop": 390.0, "loop-moving": 3729.1, "moving": [291.0, 3440.1], "still": [291.0, 101.0]},
+    "mem": {"loop": 40.0, "loop-moving": 40.0, "moving": [58.0, 7.0], "still": [58.0, 7.0]},
+    "noise": {
+     "moving": [104.0, 6.0],
+     "still": [104.0, 6.0]
+    },
+    "noise_pink": {
+     "moving": [106.0, 23.9],
+     "still": [106.0, 23.9]
+    },
+    "onepole_lp": {"loop": 278.0, "loop-moving": 278.0, "moving": [228.0, 52.0], "still": [228.0, 52.0]},
+    "op abs": {"loop": 52.0, "loop-moving": 52.0, "moving": [55.0, 8.0], "still": [55.0, 8.0]},
+    "op cos": {"loop": 1386.6, "loop-moving": 1386.6, "moving": [54.0, 1341.7], "still": [54.0, 1341.7]},
+    "op cos far": {"loop": 2136.1, "loop-moving": 2136.1, "moving": [54.0, 2091.2], "still": [54.0, 2091.2]},
+    "op floor": {"loop": 51.3, "loop-moving": 51.3, "moving": [35.4, 23.4], "still": [35.4, 23.4]},
+    "op ln": {"loop": 112.0, "loop-moving": 112.0, "moving": [54.0, 67.0], "still": [54.0, 67.0]},
+    "op max": {"loop": 63.0, "loop-moving": 63.0, "moving": [61.0, 15.0], "still": [61.0, 15.0]},
+    "op min": {"loop": 64.0, "loop-moving": 64.0, "moving": [60.0, 15.0], "still": [60.0, 15.0]},
+    "op pick": {"loop": 112.2, "loop-moving": 112.2, "moving": [54.3, 68.4], "still": [54.3, 68.4]},
+    "op pow": {"loop": 316.9, "loop-moving": 316.9, "moving": [61.0, 266.9], "still": [61.0, 266.9]},
+    "op sin": {"loop": 1398.3, "loop-moving": 1398.3, "moving": [54.0, 1353.2], "still": [54.0, 1353.2]},
+    "op sin far": {"loop": 2135.4, "loop-moving": 2135.4, "moving": [54.0, 2090.3], "still": [54.0, 2090.3]},
+    "op sqrt": {"loop": 130.0, "loop-moving": 130.0, "moving": [54.0, 85.0], "still": [54.0, 85.0]},
+    "op tan": {"loop": 4375.6, "loop-moving": 4375.6, "moving": [54.0, 4329.7], "still": [54.0, 4329.7]},
+    "op tan far": {"loop": 5142.2, "loop-moving": 5142.2, "moving": [54.0, 5097.0], "still": [54.0, 5097.0]},
+    "peak": {"loop": 604.0, "loop-moving": 3262.1, "moving": [290.0, 2974.1], "still": [290.0, 316.0]},
+    "phaser": {"loop": 7414.2, "loop-moving": 7744.6, "moving": [304.0, 7442.8], "still": [304.0, 7112.2]},
+    "phasor": {
+     "loop-moving": 205.2,
+     "moving": [156.4, 54.9],
+     "still": [156.4, 10.9]
+    },
+    "pulse": {
+     "loop-moving": 343.7,
+     "moving": [262.1, 88.8],
+     "still": [261.0, 88.8]
+    },
+    "saw": {
+     "loop-moving": 162.0,
+     "moving": [129.0, 35.0],
+     "still": [129.0, 35.0]
+    },
+    "saw_naive": {
+     "loop-moving": 151.0,
+     "moving": [128.0, 25.0],
+     "still": [128.0, 25.0]
+    },
+    "scan": {"loop": 560.0, "loop-moving": 588.6, "moving": [296.0, 294.6], "still": [296.0, 266.0]},
+    "sin": {"loop": 1436.3, "loop-moving": 1436.3, "moving": [84.0, 1354.2], "still": [84.0, 1354.2]},
+    "sin far": {"loop": 2173.4, "loop-moving": 2173.4, "moving": [84.0, 2091.3], "still": [84.0, 2091.3]},
+    "sine": {
+     "loop-moving": 1492.8,
+     "moving": [121.8, 1373.1],
+     "still": [121.8, 1372.7]
+    },
+    "smooth": {"loop": 292.0, "loop-moving": 342.0, "moving": [241.0, 103.0], "still": [241.0, 53.0]},
+    "square": {
+     "loop-moving": 158.2,
+     "moving": [115.7, 50.9],
+     "still": [115.7, 50.9]
+    },
+    "tanh": {"loop": 360.4, "loop-moving": 360.4, "moving": [229.0, 133.4], "still": [229.0, 133.4]},
+    "tape": {"loop": 1170.1, "loop-moving": 1173.2, "moving": [324.0, 851.2], "still": [324.0, 848.1]},
+    "tape_sat": {"loop": 506.3, "loop-moving": 506.4, "moving": [279.0, 229.4], "still": [279.0, 229.3]},
+    "tremolo": {"loop": 3755.2, "loop-moving": 4086.2, "moving": [297.0, 3790.7], "still": [297.0, 3460.2]},
+    "tri": {
+     "loop-moving": 171.4,
+     "moving": [128.4, 49.0],
+     "still": [128.4, 49.0]
+    },
+    "vibrato": {"loop": 3865.2, "loop-moving": 4195.8, "moving": [290.0, 3907.7], "still": [290.0, 3577.2]}
+   },
+   "engine": {
+    "chunk": [44755, 0, 0.0],
+    "empty": [3384, 1064, 122.0],
+    "knob": [0, 93, 13.0],
+    "lane": [0, 58, 40.0],
+    "pattern to knob": [7372, 503, 37.0],
+    "pattern": [622, -91, 0.0],
+    "process": [2923, 1064, 110.0],
+    "signal to knob": [1513, 1045, 1496.8],
+    "smooth knob": [0, 92, 31.0],
+    "step": [845, 0, 0.2],
+    "transform": [2993, 0, 0.0],
+    "voice": [0, 569, 62.5]
+   },
+   "program": {
+    "without_hot_swap": 327096,
+    "with_hot_swap": 345608
+   },
+   "stack": {"transform": 592, "bracket": 734, "none": 24320, "quote": 25088},
+   "checked": {"patches": 8, "cpu": [98, 134], "ram": [100, 103], "heap": 107, "stack": [100, 104], "busiest": 122}
+  }
+ },
+ "made_by": "uv run scripts/lab/device_cost.py",
+ "rust": "1.101.0",
+ "unit": "instructions: a node is [a run of up to 32 samples, a sample], in a loop a sample; the engine's own are [a block, a run, a sample]; program is bytes"
+}

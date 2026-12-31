@@ -1,0 +1,26 @@
+# The engine as a program with no operating system, for `../device_cost.py` to
+# run in an emulator. Not a port: it has entry points and no hardware.
+[package]
+name = "fugue-device-probe"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace]
+
+[features]
+hot-swap = ["fugue-eval/hot-swap"]
+
+[dependencies]
+fugue-eval = { path = "../../../crates/fugue-eval", default-features = false }
+fugue-module = { path = "../../../crates/fugue-module", default-features = false }
+
+[profile.release]
+panic = "abort"
+lto = "fat"
+codegen-units = 1
+
+[profile.small]
+inherits = "release"
+opt-level = "s"

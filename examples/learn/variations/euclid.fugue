@@ -1,0 +1,27 @@
+// A variation on `theme.fugue`: the same three players, each on strikes spread evenly (Euclid), `1(3,8)`. The rest is the same.
+// Listen for: the kick has 3 in 8, the bass 5 in 16 and the keys 5 in 12, so the keys lean against the other two.
+// Change by hand: the last `(5,12)` to `(5,16)`: they lock with the bass.
+
+tempo = 96bpm
+
+process kick(gate, trig) {
+    fall = adsr(0s, 60ms, 0, 60ms, gate, trig)
+    out  = sine(48Hz + 130Hz * fall * fall) * adsr(1ms, 220ms, 0, 100ms, gate, trig) * 0.26
+}
+process bass(note, gate, trig) {
+    out = (tri(note) + saw(note) * 0.3 |> lpf(420Hz, 0.3))
+        * adsr(5ms, 200ms, 0.6, 90ms, gate, trig)
+        * 0.24
+}
+process keys(note, gate, trig) voices 4 {
+    env = adsr(8ms, 500ms, 0.4, 300ms, gate, trig)
+    out = (saw(note) |> lpf(500Hz + 1.8kHz * env, 0.4)) * env * 0.11
+}
+
+"1(3,8)"                                                             -> kick
+"<d2 bb1 g1 a1>(5,16)"                                               -> bass
+"<[d4,f4,a4,c5] [d4,f4,a4,bb4] [d4,f4,g4,bb4] [cs4,e4,g4,a4]>(5,12)" -> keys
+
+kick -> out
+bass -> out
+keys -> out

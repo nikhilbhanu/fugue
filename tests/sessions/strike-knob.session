@@ -1,0 +1,99 @@
+# A step that lands with a strike is there on the note's first sample if the voice was silent,
+# `smooth` or no. Over a voice that still sounds it glides, as does a step with no strike.
+# 24,000 samples to a quarter; one sample into a glide of 50 ms from 0.2 to 0.8 is 0.20115.
+blocks 128 64 1
+source apart
+| process v(note, gate, trig) {
+|     k   = param.lin(0, 1) 0 |> smooth(50ms)
+|     out = k * gate + 0 * note / 1Hz
+| }
+| "0.2 0.8 ~ 0.4"      -> v.k
+| "[c3 ~] [c3 ~] c3 _" -> v
+| v                    -> out
+start apart
+play 1
+expect last = 0.2
+to 24000
+play 1
+expect last = 0.8
+to 72000                        # no strike: 99% of the way in 50 ms
+play 1
+expect last ~ 0.79923 0.0001
+play 2399
+expect last ~ 0.40400 0.0001
+
+# Notes that touch: the voice has not been silent.
+source touching
+| process v(note, gate, trig) {
+|     k   = param.lin(0, 1) 0 |> smooth(50ms)
+|     out = k * gate + 0 * note / 1Hz
+| }
+| "0.2 0.8 ~ ~" -> v.k
+| "c3 c3 ~ ~"   -> v
+| v             -> out
+start touching
+play 1
+expect last = 0.2
+to 24000
+play 1
+expect last ~ 0.20115 0.0001
+
+# Nor has one whose release still rings: 2 s of it, struck again after half a step.
+source ringing
+| process v(note, gate, trig) {
+|     k   = param.lin(0, 1) 0 |> smooth(50ms)
+|     out = (k, ar(1ms, 2s, gate) + 0 * note / 1Hz)
+| }
+| "0.2 0.8 ~ ~"   -> v.k
+| "[c3 ~] c3 ~ ~" -> v
+| v               -> out
+start ringing
+to 24000
+play 1
+expect last ~ 0.20115 0.0001
+
+# A drum has no `gate` to be held by: when it is silent it is silent, though its strikes touch.
+source drum
+| process d(trig) {
+|     k   = param.lin(0, 1) 0 |> smooth(50ms)
+|     out = k * adsr(0s, 20ms, 0, 20ms, 0, trig)
+| }
+| "0.2 0.8 ~ ~" -> d.k
+| "1 1 1 1"     -> d
+| d             -> out
+start drum
+to 24000
+play 300
+expect loudest > 0.5
+
+# (`last` reads the left side.) Of several voices the one struck has its step, and the one that sounds glides to it.
+source many
+| process v(note, gate, trig) voices 4 {
+|     k   = param.lin(0, 1) 0 |> smooth(50ms)
+|     out = (k * gate * (note > 140Hz), k * gate * (note < 140Hz))
+| }
+| "0.2 0.8 ~ ~"          -> v.k
+| "[c3 _ _ _, ~ e3 ~ ~]" -> v
+| v                      -> out
+start many
+to 24000
+play 1
+expect last = 0.8
+
+# With strikes of their own, the notes between them slide, and so does what is stepped there.
+source slid
+| process v(note, gate, trig) {
+|     k   = param.lin(0, 1) 0 |> smooth(50ms)
+|     out = k * gate + 0 * note / 1Hz
+| }
+| "0.2 0.8 ~ 0.4"  -> v.k
+| "c3 [e3 ~] ~ c4" -> v.note
+| "1 ~ ~ 1"        -> v.trig
+| v                -> out
+start slid
+to 24000
+play 1
+expect last ~ 0.20115 0.0001
+to 72000
+play 1
+expect last = 0.4

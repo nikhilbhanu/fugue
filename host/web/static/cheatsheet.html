@@ -1,0 +1,240 @@
+<!--
+  Cheatsheet drawer content — the quick reference for a person at the page. The full
+  one is docs/CHEATSHEET.md. The drawer's copy button copies another text, the one for
+  language models (skills/writing-fugue/). The prose here is by hand. The tables (stdlib stages, mini-notation, transforms,
+  chords, scales, wrong names) are GENERATED from the compiler by `fugue-docgen` — do
+  not hand-edit inside the `docgen:` comment regions; regenerate with:
+  cargo run -p fugue-validate --bin fugue-docgen -- write
+  This is a *fragment*: main.js fetches it and injects it into #cheat-body.
+  Click any `.cs-copy` token in the playground to copy it to the clipboard.
+-->
+<section class="cs-sec">
+  <h3>Shape <span class="cs-sub">a patch = processes + a score</span></h3>
+  <pre class="cs-code">tempo = 114bpm
+
+process bass(note, gate) {  // a signal graph
+    cut = param.log(60Hz, 700Hz) 180Hz |&gt; smooth(10ms)  // a knob, de-zippered
+    out = (saw_naive(note) |&gt; ladder(cut, 0.4)) * ar(6ms, 240ms, gate)
+}
+
+&quot;&lt;Bbm9 Fm9&gt;&quot; |&gt; n(&quot;0 ~ 4 ~&quot;) |&gt; octave(-1) -&gt; bass -&gt; out</pre>
+  <ul class="cs-list">
+    <li><b>out:</b> <code>out = …</code> is what a process gives — one with no <code>out</code> is a compile error; <code>out = (l, r)</code> ⇒ stereo.</li>
+    <li><b>heard:</b> nothing is heard until a line sends it: <code>bass -&gt; out</code>. A process with no road of sends to <code>out</code>, its own or through others, is not played, and a signal on one of its knobs stays lit and does not pulse. Take out the last send of one that plays and it goes on, unheard, until you stop.</li>
+    <li><b>ports:</b> four reserved event wires — <code class="cs-copy">note</code> (pitch), <code class="cs-copy">gate</code> (held level), <code class="cs-copy">trig</code> (one-frame impulse per onset), <code class="cs-copy">vel</code> (how hard it was struck, 0 to 1). Declare the subset you use; any other non-audio arg is an error. Audio in needs <code class="cs-copy">in: audio</code>; <code class="cs-copy">in: (audio, audio)</code> arrives stereo (a mono source feeds both sides).</li>
+    <li><b>note:</b> in the body, <code>note</code> is a <b>frequency in Hz</b> — <code>note * 2</code> = octave up.</li>
+    <li><b>params:</b> <code class="cs-copy">cut = param.log(lo, hi) default</code> (also <code>.lin</code> <code>.step</code>); drive with <code class="cs-copy">val -&gt; v.cut</code>.</li>
+    <li><b>poly:</b> explicit — <code class="cs-copy">process pad(note, gate, trig) voices 6 { }</code>.</li>
+    <li><b>functions:</b> at the top level, <code class="cs-copy">warm(x, amount) = x |&gt; tanh(1 + amount * 4)</code>, then <code class="cs-copy">x |&gt; warm(0.3)</code> in a body. A longer one is a block that ends in <code>out = …</code>.</li>
+    <li><b>copies:</b> <code class="cs-copy">process low = bass { cut = 90Hz }</code> is <code>bass</code> again under a name of its own, with knobs and memory of its own.</li>
+    <li><b>feedback:</b> <code class="cs-copy">feedback loop = (in + loop * fb) |&gt; delay(375ms)</code>.</li>
+    <li><b>no nesting:</b> a process cannot be called inside another — connect processes in the score: <code class="cs-copy">pad -&gt; room.in</code>, then <code>room -&gt; out</code>. What bodies share is a function.</li>
+  </ul>
+</section>
+
+<section class="cs-sec">
+  <h3>Operators <span class="cs-sub">loosest → tightest</span></h3>
+  <table class="cs-table cs-ops">
+    <tr><td><code>-&gt;</code></td><td>connect source → target <span class="cs-dim">(the score)</span></td></tr>
+    <tr><td><code>|&gt;</code></td><td>compose / transform, left → right <span class="cs-dim">(DSP body + pattern transforms)</span></td></tr>
+    <tr><td><code>&lt; &gt; &lt;= &gt;= == !=</code></td><td>compare: <code>1.0</code> or <code>0.0</code></td></tr>
+    <tr><td><code>+ -</code></td><td>add, subtract</td></tr>
+    <tr><td><code>* /</code></td><td>multiply, divide</td></tr>
+  </table>
+  <ul class="cs-list">
+    <li><code>|&gt;</code> threads into the <b>first</b> arg — <code class="cs-copy">x |&gt; lpf(fc, q)</code> ⇒ <code>lpf(x, fc, q)</code>.</li>
+    <li><code>|&gt;</code> binds <b>loosest</b> — wrap a pipe before <code>*</code>/<code>+</code>: <code class="cs-copy">(x |&gt; lpf(fc, q)) * env</code>.</li>
+  </ul>
+</section>
+
+<section class="cs-sec">
+  <h3>Routing <span class="cs-sub">the score — <code>source -&gt; target</code> lines</span></h3>
+  <table class="cs-table cs-ops">
+    <tr><td><code>"pat" -&gt; voice</code></td><td>feed a pattern into a voice (note / trigger)</td></tr>
+    <tr><td><code>"pat" -&gt; voice.cut</code></td><td>feed a param (dotted = the param's own name)</td></tr>
+    <tr><td><code>sine(0.2Hz) -&gt; v.cut</code></td><td>a signal drives a param</td></tr>
+    <tr><td><code>live -&gt; fx</code></td><td>the host's input (microphone, guitar) → a process's <code>audio</code> port; silent with none</td></tr>
+    <tr><td><code>kick -&gt; bass.duck</code></td><td>voice out → another's <code>audio</code> port (sidechain)</td></tr>
+    <tr><td><code>bass -&gt; reverb -&gt; out</code></td><td>route through an effect, then to the master</td></tr>
+    <tr><td><code>v |&gt; pan(0.3) -&gt; out</code></td><td>panned send (<code>p</code> ∈ −1…1)</td></tr>
+    <tr><td><code>v * "&lt;1 0&gt;" -&gt; out</code></td><td>gated send = arrangement / mute</td></tr>
+    <tr><td><code>v * 0.5 * "&lt;1 0&gt;" |&gt; pan(0.3) -&gt; bus</code></td><td>gain, mask and pan on one send, into <code>out</code> or a port</td></tr>
+  </table>
+  <ul class="cs-list">
+    <li><b>Feed and output are separate lines.</b> Feed once (<code class="cs-copy">"pat" -&gt; bass</code>), then reference <b>by name</b> for output (<code>bass -&gt; out</code>, <code>bass |&gt; pan(x) -&gt; out</code>). A voice may fan out to many consumers.</li>
+    <li><b>A send carries a gain, a mask and a pan</b>, each at most once and the pan last: <code class="cs-copy">v * 0.3 -&gt; hall</code>. The mask multiplies the <b>audio output</b>, not the notes, and steps at once; a level that moves is a knob. A pan needs two sides: <code>out</code>, or a port that is <code>(audio, audio)</code>.</li>
+    <li><b>One send from a process into each place</b>: a second <code>v -&gt; fx</code> is an error.</li>
+    <li><code>sine(hz)</code> is a bipolar sine <b>±1</b> — drive a param as <code class="cs-copy">800Hz + sine(0.2Hz) * 400Hz</code>.</li>
+  </ul>
+</section>
+
+<section class="cs-sec">
+  <h3>Stdlib stages <span class="cs-sub"><code>|&gt;</code> = piped signal is the first arg</span></h3>
+  <ul class="cs-list">
+    <li><b>Args are dimensioned</b> — <code>arg:Hz</code> a frequency (<code>8kHz</code>), <code>arg:s</code> a time (<code>220ms</code>), <code>arg:dB</code> a level (<code>-12dB</code>).</li>
+    <li>A bare number is a dimensionless <code>Real</code> and <b>won't coerce</b> — write <code class="cs-copy">delay(250ms)</code>, not <code>delay(0.25)</code>.</li>
+    <li>Unmarked args (Q, mix, depth, drive, ratio, sustain, fb) are bare <code>Real</code>s. Inside a quote it's the reverse — numbers are bare.</li>
+  </ul>
+  <table class="cs-table cs-stages">
+<!-- docgen:stages fmt=html -->
+    <tr><th>sources</th><td>
+      <code class="cs-copy">saw(freq:Hz)</code> <code class="cs-copy">saw_naive(freq:Hz)</code> <code class="cs-copy">square(freq:Hz)</code> <code class="cs-copy">tri(freq:Hz)</code> <code class="cs-copy">pulse(freq:Hz, width)</code> <code class="cs-copy">sine(freq:Hz)</code> <code class="cs-copy">phasor(freq:Hz)</code> <code class="cs-copy">noise(seed)</code> <code class="cs-copy">noise_pink(seed)</code>
+    </td></tr>
+    <tr><th>filters</th><td>
+      <code class="cs-copy">|&gt; lpf(fc:Hz, q)</code> <code class="cs-copy">|&gt; hpf(fc:Hz, q)</code> <code class="cs-copy">|&gt; bpf(fc:Hz, q)</code> <code class="cs-copy">|&gt; ladder(fc:Hz, q)</code> <code class="cs-copy">|&gt; onepole_lp(pole)</code> <code class="cs-copy">|&gt; allpass_fc(fc:Hz)</code> <code class="cs-copy">|&gt; peak(fc:Hz, gain:dB, q)</code> <code class="cs-copy">|&gt; dc_block()</code>
+    </td></tr>
+    <tr><th>envelopes</th><td>
+      <code class="cs-copy">ar(attack:s, release:s, gate)</code> <code class="cs-copy">adsr(attack:s, decay:s, sustain, release:s, gate, trig)</code> <code class="cs-copy">|&gt; env_follow(time:s)</code> <code class="cs-copy">|&gt; smooth(time:s)</code>
+    </td></tr>
+    <tr><th>saturation &amp; shaping</th><td>
+      <code class="cs-copy">|&gt; tanh(drive)</code> <code class="cs-copy">|&gt; tape_sat(drive, bias)</code>
+    </td></tr>
+    <tr><th>dynamics</th><td>
+      <code class="cs-copy">comp_gain(key, thresh:dB, ratio, attack:s, release:s)</code>
+    </td></tr>
+    <tr><th>delay &amp; reverb</th><td>
+      <code class="cs-copy">|&gt; delay(time:s)</code> <code class="cs-copy">|&gt; delay_fb(time:s, fb)</code> <code class="cs-copy">|&gt; delay_thiran(time:s)</code> <code class="cs-copy">|&gt; delay_mod(time:s, depth:s, rate:Hz)</code> <code class="cs-copy">|&gt; scan(rec, len:s, pos:s)</code> <code class="cs-copy">|&gt; tape(rec, len:s, pos:s, speed, trig)</code> <code class="cs-copy">|&gt; allpass_1(time:s, gain)</code> <code class="cs-copy">|&gt; fdn8(room, damp:Hz, fb)</code>
+    </td></tr>
+    <tr><th>modulation</th><td>
+      <code class="cs-copy">|&gt; tremolo(rate:Hz, depth)</code> <code class="cs-copy">|&gt; vibrato(rate:Hz, depth)</code> <code class="cs-copy">|&gt; chorus(rate:Hz, depth)</code> <code class="cs-copy">|&gt; flanger(rate:Hz, depth, fb)</code> <code class="cs-copy">|&gt; phaser(rate:Hz, depth, stages)</code>
+    </td></tr>
+    <tr><th>stereo (mono → stereo)</th><td>
+      <code class="cs-copy">|&gt; pan(pos)</code> <code class="cs-copy">|&gt; binaural(az, el)</code>
+    </td></tr>
+    <tr><th>composite voices</th><td>
+      <code class="cs-copy">karplus(freq:Hz, decay, trig)</code>
+    </td></tr>
+    <tr><th>math &amp; utility</th><td>
+      <code class="cs-copy">sin(x)</code> <code class="cs-copy">cos(x)</code> <code class="cs-copy">exp(x)</code> <code class="cs-copy">ln(x)</code> <code class="cs-copy">tan(x)</code> <code class="cs-copy">sqrt(x)</code> <code class="cs-copy">pow(x, y)</code> <code class="cs-copy">abs(x)</code> <code class="cs-copy">floor(x)</code> <code class="cs-copy">min(a, b)</code> <code class="cs-copy">max(a, b)</code>
+    </td></tr>
+    <tr><th>written in fugue</th><td>
+      <code class="cs-copy">clamp(x, lo, hi)</code> <code class="cs-copy">lerp(a, b, t)</code> <code class="cs-copy">mod(a, b)</code> <code class="cs-copy">fract(x)</code> <code class="cs-copy">ceil(x)</code> <code class="cs-copy">sign(x)</code> <code class="cs-copy">round(x)</code> <code class="cs-copy">latch(x, t)</code> <code class="cs-copy">comb_ff(x, t, g)</code> <code class="cs-copy">bit_crush(x, bits)</code> <code class="cs-copy">rc_low(x, fc)</code> <code class="cs-copy">rc_high(x, fc)</code> <code class="cs-copy">up(x)</code> <code class="cs-copy">down(xs)</code> <code class="cs-copy">diodes(x, top)</code> <code class="cs-copy">rails(x, low, high)</code>
+    </td></tr>
+<!-- /docgen:stages -->
+  </table>
+  <ul class="cs-list">
+    <li>⚠ <code>fdn8</code>'s <code>room</code> and <code>karplus</code>'s <code>decay</code> are bare <code>Real</code>s, not times.</li>
+    <li>⚠ A loop's gain (<code>fb</code>, <code>karplus</code>'s <code>decay</code>) is below 1; written as 1 or more it is a compile error.</li>
+  </ul>
+</section>
+
+<section class="cs-sec">
+  <h3>Patterns <span class="cs-sub">mini-notation inside quotes · one quote = one cycle = one bar</span></h3>
+  <table class="cs-table">
+<!-- docgen:mininotation fmt=html -->
+    <tr><td><code class="cs-copy">1 2 3</code></td><td>sequence — steps split the cycle evenly</td></tr>
+    <tr><td><code class="cs-copy">~</code></td><td>rest (a silent step)</td></tr>
+    <tr><td><code class="cs-copy">a _</code></td><td>tie — hold the previous step across this one</td></tr>
+    <tr><td><code class="cs-copy">[a b]</code></td><td>subdivide one step into a sub-sequence</td></tr>
+    <tr><td><code class="cs-copy">[a,b]</code></td><td>both at once: a chord on `voices N`; a side may be a row of steps</td></tr>
+    <tr><td><code class="cs-copy">&lt;a b&gt;</code></td><td>alternate — one per cycle</td></tr>
+    <tr><td><code class="cs-copy">a*N</code></td><td>play the step N× inside its slot, N whole (&lt;a b&gt;*2 plays a b each cycle)</td></tr>
+    <tr><td><code class="cs-copy">a(3,8)</code></td><td>three strikes spread as evenly as they go over eight steps</td></tr>
+    <tr><td><code class="cs-copy">a(3,8,2)</code></td><td>the same, turned two steps to the left; -2 turns it to the right</td></tr>
+    <tr><td><code class="cs-copy">a?</code></td><td>drop the step ~50% of cycles (a?p for prob p)</td></tr>
+<!-- /docgen:mininotation -->
+  </table>
+  <ul class="cs-list">
+    <li><b>Value atoms are bare numbers</b> — no unit suffix in a quote: <code class="cs-copy">"&lt;200 600&gt;" -&gt; v.cut</code>, never <code>"&lt;200Hz 600Hz&gt;"</code> (the target supplies the unit).</li>
+    <li>At a <b>drum</b> or a <code>.trig</code>, <code>1</code> is a hit, <code>~</code> or <code>0</code> none, and anything else is an error: how hard goes to <code>vel</code>, 0 to 1: <code class="cs-copy">"1 0.5" -&gt; kick.vel</code>. Adjacent hits re-strike; <code>_</code> holds one through the next step.</li>
+    <li>On a <b>knob</b> a <code>~</code> leaves it where it was and a <code>0</code> brings it to 0. In a <b>melody</b> a rest is <code>~</code>, and <code>0</code> an error.</li>
+    <li><b>A name for a pattern</b> stands wherever a quote may: <code class="cs-copy">line = "0 2 4 7"</code>, then <code class="cs-copy">line |&gt; scale("c:minor") -&gt; bass</code>.</li>
+  </ul>
+  <p class="cs-note"><b>Transforms</b> — piped <code>|&gt;</code> outside the quote. The <code>f</code> in <code>every</code>/<code>off</code>/<code>chunk</code> is itself a transform, args and all — <code class="cs-copy">every(4, fast(2))</code>.</p>
+  <table class="cs-table">
+<!-- docgen:transforms cat=rhythm fmt=html -->
+    <tr><td><code class="cs-copy">rev</code></td><td>reverse each cycle</td></tr>
+    <tr><td><code class="cs-copy">degrade</code></td><td>drop ~50% of events (cycle-stable)</td></tr>
+    <tr><td><code class="cs-copy">degrade_by(p)</code></td><td>drop a fraction p of events</td></tr>
+    <tr><td><code class="cs-copy">fast(n)</code></td><td>n× faster (n may be a/b)</td></tr>
+    <tr><td><code class="cs-copy">slow(n)</code></td><td>n× slower</td></tr>
+    <tr><td><code class="cs-copy">late(t)</code></td><td>shift later by t cycles</td></tr>
+    <tr><td><code class="cs-copy">early(t)</code></td><td>shift earlier by t cycles</td></tr>
+    <tr><td><code class="cs-copy">iter(n)</code></td><td>rotate start by 1/n each cycle</td></tr>
+    <tr><td><code class="cs-copy">palindrome</code></td><td>play the cycle, then its reverse</td></tr>
+    <tr><td><code class="cs-copy">every(n, f)</code></td><td>apply f every nth cycle</td></tr>
+    <tr><td><code class="cs-copy">off(t, f)</code></td><td>layer a copy shifted by t, transformed by f</td></tr>
+    <tr><td><code class="cs-copy">chunk(n, f)</code></td><td>apply f to one of n slots, advancing each cycle</td></tr>
+    <tr><td><code class="cs-copy">swing_by(x, n)</code></td><td>delay the off-beat of each of n pairs by x of a pair: swing_by(1/6, 4) swings eighths like a triplet</td></tr>
+    <tr><td><code class="cs-copy">swing(n)</code></td><td>Tidal's swing, swing_by(1/3, n): very hard. For triplet swing write swing_by(1/6, n)</td></tr>
+    <tr><td><code class="cs-copy">legato(x)</code></td><td>hold each note x times as long: legato(1/2) is staccato</td></tr>
+<!-- /docgen:transforms -->
+  </table>
+  <ul class="cs-list">
+    <li><b><code>n</code>/<code>t</code> are cycle counts</b> — an integer or <code>a/b</code> (<code class="cs-copy">late(1/8)</code>, <code>slow(3/2)</code>), never seconds or a decimal.</li>
+    <li><b><code>every(n, f)</code> fires on cycles 0, n, 2n…</b> (bars 1, 5, 9).</li>
+    <li><b><code>off(0, f)</code> layers <code>f</code> of the pattern over it</b>; for two ears, two processes with a <code>|&gt; pan(x)</code> each.</li>
+  </ul>
+  <p class="cs-note"><b>Tonal</b> — chord / scale quotes → notes (Hz):</p>
+  <ul class="cs-list">
+    <li>a chord-name quote needs <code class="cs-copy">voicing</code> (stacks its tones close-position across the <code>voices N</code> pool) or <code>n(i)</code> (picks one), straight after the quote.</li>
+    <li><code class="cs-copy">scale("C:minor")</code> reads each value as a scale degree (0 = tonic).</li>
+    <li><code>n</code>/<code>scale</code> <b>wrap up an octave</b> past the top.</li>
+  </ul>
+  <table class="cs-table">
+<!-- docgen:transforms cat=tonal fmt=html -->
+    <tr><td><code class="cs-copy">octave(k)</code></td><td>shift pitch by k octaves</td></tr>
+    <tr><td><code class="cs-copy">scale("tonic:mode")</code></td><td>map scale degrees into a named scale</td></tr>
+    <tr><td><code class="cs-copy">voicing</code></td><td>expand each chord atom into its tones</td></tr>
+    <tr><td><code class="cs-copy">n(i)</code></td><td>pick chord-tone i (i may be a quoted pattern)</td></tr>
+<!-- /docgen:transforms -->
+  </table>
+  <p class="cs-note"><b>Chord qualities</b> — append to a root (<code>c–b</code> + <code>#</code>/<code>b</code>; <code>s</code> is <i>not</i> sharp here). Roots sit at octave 3 — move with <code>octave(k)</code>.</p>
+  <p class="cs-note cs-chips">
+<!-- docgen:tonal kind=chords fmt=html -->
+<code class="cs-copy">maj</code> <code class="cs-copy">m</code> <code class="cs-copy">7</code> <code class="cs-copy">maj7</code> <code class="cs-copy">m7</code> <code class="cs-copy">6</code> <code class="cs-copy">m6</code> <code class="cs-copy">9</code> <code class="cs-copy">maj9</code> <code class="cs-copy">m9</code> <code class="cs-copy">11</code> <code class="cs-copy">m11</code> <code class="cs-copy">add9</code> <code class="cs-copy">sus2</code> <code class="cs-copy">sus4</code> <code class="cs-copy">dim</code> <code class="cs-copy">dim7</code> <code class="cs-copy">m7b5</code> <code class="cs-copy">aug</code>
+<!-- /docgen:tonal -->
+  </p>
+  <p class="cs-note"><b>Scales</b> — spell <code>"tonic:mode"</code> (tonic default octave 3). Notes: <code>c4</code> = middle C, <code>a4</code> = 440 Hz.</p>
+  <p class="cs-note cs-chips">
+<!-- docgen:tonal kind=scales fmt=html -->
+<code class="cs-copy">major</code> <code class="cs-copy">minor</code> <code class="cs-copy">dorian</code> <code class="cs-copy">phrygian</code> <code class="cs-copy">lydian</code> <code class="cs-copy">mixolydian</code> <code class="cs-copy">locrian</code> <code class="cs-copy">harmonicminor</code> <code class="cs-copy">melodicminor</code> <code class="cs-copy">majpent</code> <code class="cs-copy">minpent</code> <code class="cs-copy">chromatic</code>
+<!-- /docgen:tonal -->
+  </p>
+</section>
+
+<section class="cs-sec">
+  <h3 class="cs-warn">Gotchas <span class="cs-sub">coming from Tidal or Faust: what you may write → what to write</span></h3>
+  <table class="cs-table cs-gotchas">
+    <tr><td class="cs-guess"><code>"bd ~ sn ~"</code>, <code>"x ~ x ~"</code></td><td>a drum is a process, and takes <code class="cs-copy">1</code> and <code>~</code>: <code>"1 ~ 1 ~" -&gt; kick</code></td></tr>
+    <tr><td class="cs-guess"><code>a!3</code>, <code>a@2</code>, <code>a/2</code> in a quote</td><td><code>a a a</code>, written out; <code>a _</code>, held over the next step; <code class="cs-copy">|&gt; slow(2)</code> outside the quote</td></tr>
+    <tr><td class="cs-guess"><code>{a b, c}</code>, <code>a|b</code>, <code>0..7</code>; <code>a, b</code>, <code>&lt;a, b&gt;</code></td><td>none of the first three is here; both at once is <code class="cs-copy">[a,b]</code>, in square brackets</td></tr>
+    <tr><td class="cs-guess"><code>late(0.125)</code>, <code>off(125ms, f)</code></td><td>parts of a cycle, as fractions: <code class="cs-copy">late(1/8)</code>, <code>off(1/16, f)</code></td></tr>
+    <tr><td class="cs-guess"><code># lpf 800</code>, <code>jux rev</code></td><td>a pattern on a knob, <code>"800" -&gt; v.cut</code>; <code class="cs-copy">off(0, rev)</code>, or two processes with a pan each</td></tr>
+    <tr><td class="cs-guess">a chord name straight into a process</td><td><code class="cs-copy">"&lt;Am7&gt;" |&gt; voicing -&gt; keys</code>, and <code>voices N</code> on the process</td></tr>
+    <tr><td class="cs-guess"><code>note</code> as a number of semitones</td><td>it is a frequency in <b>Hz</b> — <code class="cs-copy">note * 2</code> = octave up</td></tr>
+    <tr><td class="cs-guess"><code>saw(note) |&gt; lpf(c, q) * env</code></td><td><code class="cs-copy">(saw(note) |&gt; lpf(c, q)) * env</code> — <code>|&gt;</code> binds loosest</td></tr>
+    <tr><td class="cs-guess"><code>process = …;</code>, a last line that is the output</td><td><code>process v() { out = … }</code>, then <code class="cs-copy">v -&gt; out</code></td></tr>
+    <tr><td class="cs-guess"><code>lpf(800, 0.5)</code>, <code>delay(0.25)</code></td><td>a number in a call has its unit: <code>lpf(800Hz, 0.5)</code>, <code class="cs-copy">delay(250ms)</code></td></tr>
+    <tr><td class="cs-guess"><code>x ^ 2</code>, <code>x'</code>, <code>x@10</code></td><td><code class="cs-copy">pow(x, 2)</code>, <code>@1(x)</code>, <code>@10(x)</code></td></tr>
+    <tr><td class="cs-guess"><code>x |&gt; room()</code>, one process inside another</td><td>a function, <code>room(x) = …</code>; or two processes and a send, <code>pad -&gt; room</code></td></tr>
+<!-- docgen:wrong-names fmt=html -->
+    <tr><td class="cs-guess"><code>lfo</code></td><td>an LFO is a slow <code>sine(freq)</code>, bipolar ±1; drive a param as <code>center + sine(freq) * depth</code></td></tr>
+    <tr><td class="cs-guess"><code>follow</code></td><td>write <code>env_follow(sig, time)</code>, the signal first</td></tr>
+    <tr><td class="cs-guess"><code>compress</code> / <code>comp</code></td><td>gain reduction is <code>x * comp_gain(x, thresh, ratio, attack, release)</code>; <code>comp_gain</code> returns a gain, not audio</td></tr>
+    <tr><td class="cs-guess"><code>limit</code></td><td>a limiter is <code>x * comp_gain(x, thresh, ratio, attack, release)</code> with a high ratio and a short attack</td></tr>
+    <tr><td class="cs-guess"><code>clip</code></td><td>clip hard with <code>clamp(x, lo, hi)</code> or softly with <code>tanh(x, drive)</code></td></tr>
+    <tr><td class="cs-guess"><code>fold</code></td><td>there is no wavefolder; shape with <code>abs(x)</code>, <code>min(a, b)</code>, <code>max(a, b)</code> or <code>clamp(x, lo, hi)</code></td></tr>
+    <tr><td class="cs-guess"><code>comb</code></td><td>write <code>comb_ff(x, time, gain)</code> for a feed-forward comb, <code>delay_fb(x, time, fb)</code> for one with feedback</td></tr>
+    <tr><td class="cs-guess"><code>svf</code> / <code>biquad</code></td><td>write the response you want: <code>lpf(x, fc, q)</code>, <code>hpf(x, fc, q)</code>, <code>bpf(x, fc, q)</code>, or <code>peak(x, fc, gain, q)</code> for a bell</td></tr>
+    <tr><td class="cs-guess"><code>perlin</code></td><td>the random source is <code>noise(seed)</code>, its seed a whole number (<code>noise(42)</code>)</td></tr>
+    <tr><td class="cs-guess"><code>perc</code></td><td>a percussive envelope is <code>ar(attack, release, gate)</code>, or <code>adsr(attack, decay, sustain, release, gate, trig)</code> to re-strike</td></tr>
+<!-- /docgen:wrong-names -->
+  </table>
+</section>
+
+<section class="cs-sec">
+  <h3>Library <span class="cs-sub">finished instruments and effects, one line each</span></h3>
+  <pre class="cs-code">process kick = drums.kick { decay = 200ms; drive = 3 }
+process bass = synth.acid_bass
+
+&quot;1 ~ ~ ~&quot;      -&gt; kick -&gt; out
+&quot;c2 c2 eb2 g1&quot; -&gt; bass -&gt; out</pre>
+  <ul class="cs-list">
+    <li><b>The braces hold only the knobs you change</b>, parted by <code>;</code> or a new line — none changed, no braces. The editor lists the others as you type in the braces, and a value there has a knob beside it to drag.</li>
+    <li>A brace value is a <b>number inside the knob's range</b>, with its unit. A pattern or a signal goes to a knob from the score: <code class="cs-copy">0.3 + sine(0.1Hz) * 0.2 -&gt; bass.accent</code>.</li>
+    <li>The name on the left is <b>yours</b>, and the score routes into that: never <code>"1" -&gt; drums.kick</code>. The same item under two names is two instruments.</li>
+    <li>From there it is a process like any other: mix items with processes you write from the stages above. A rig takes the guitar: <code class="cs-copy">process rig = rig.texas_blues</code>, then <code class="cs-copy">live -&gt; rig -&gt; out</code>.</li>
+  </ul>
+  <p class="cs-note"><b>browse</b>, beside the file tabs, lists every item with what it is and its source, and puts one into the open file.</p>
+</section>

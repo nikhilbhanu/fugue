@@ -1,0 +1,52 @@
+// `gate` and `trig` as numbers, and a feedback line with a unit: the voice counts its own notes and does its own glide.
+// Listen for: every third note of the bass is hard and bright. The line is in fours, so the accent comes round to
+//   the same note only after three bars. The plucked part strikes each note twice, 60 ms apart (a flam).
+// Change by hand: `mod(n, 3)` to `mod(n, 4)`, and the accents stop walking; `0.0012` to `0.0002`, and it slides.
+// Listen for 40 seconds.
+
+tempo = 118bpm
+
+process bass(note, gate, trig) {
+    feedback n = n + trig                          // how many notes so far
+    feedback freq = freq + (note - freq) * 0.0012  // a frequency that walks to the note
+    feedback held = (held + 1 / sr) * gate         // how long this note has been held, a time
+
+    hard = mod(n, 3) == 1
+    env  = adsr(1ms, 60ms + 160ms * hard, 0, 60ms, gate, trig)
+    cut  = 160Hz + env * (500Hz + 3.4kHz * hard) + min(held / 1s, 1) * 600Hz
+    out  = (saw(freq) |> ladder(cut, 0.72) |> tanh(1.6))
+        * adsr(2ms, 200ms, 0.45, 50ms, gate, trig)
+        * (0.2 + 0.14 * (hard |> smooth(1ms)))
+}
+process flam(note, trig) voices 6 {
+    out = (karplus(note, 0.994, max(trig, @2880(trig))) |> lpf(3.2kHz, 0.4)) * 0.5
+}
+process pad = synth.pad { attack = 700ms; release = 1.8s; level = 0.19 }
+process kick = drums.kick {
+    freq  = 50Hz
+    bend  = 0
+    punch = 0.2
+    decay = 130ms
+    drive = 4
+    level = 0.17
+}
+process hat = drums.hat { decay = 45ms; level = 0.13 }
+process clap = drums.clap { level = 0.32 }
+process room = fx.room { level = 0.25 }
+
+"[d2 d2 d3 d2] [c2 d2 f2 d2] [d2 d2 a2 d2] [c3 a2 g2 f2]" -> bass
+"<[~ ~ a4 ~ ~ c5 ~ ~] [~ ~ g4 ~ ~ ~ f4 ~]>"               -> flam
+"<Dm7 Dm7 Bbmaj7 Gm7>" |> voicing                         -> pad
+"1 1 1 1"                                                 -> kick
+"[~ 1]*4"                                                 -> hat
+"~ 1 ~ 1"                                                 -> clap
+
+bass               -> out
+flam |> pan(0.3)   -> out
+flam               -> room
+pad                -> out
+kick               -> out
+hat  |> pan(-0.25) -> out
+clap               -> out
+clap * 0.4         -> room
+room               -> out

@@ -1,0 +1,159 @@
+// spacestation.fugue — two slowly modulated echo taps feeding an 8-line
+// Hadamard feedback delay network (FDN): a big, moving reverb.
+//
+// Signal flow:
+//     dry → pre-diffuser (4× allpass)
+//         → two modulated taps (delay_mod, slow drifting LFOs)
+//         → into an 8-line Hadamard FDN with per-line damped feedback
+//         → post-diffuser (4× allpass) → wet/dry
+//
+// The taps put chorus-like motion into the sound before it reaches the FDN;
+// the FDN, with long feedback and light damping, builds a dense tail.
+//
+// FDN structure — N = 8 Hadamard mixing matrix H₈/√8 (entries ±1/√8 ≈
+// ±0.3536). H₈ = H₄ ⊗ H₂ (Kronecker product); H₈·H₈ᵀ = 8·I, so H₈/√8 is
+// unitary and the FDN is energy-preserving at unit loop gain. With 8 lines
+// every line mixes into every other on every pass.
+//
+// It is written with the multi-binding `feedback` form:
+//     feedback { y0 = …(y0..y7)…; y1 = …(y0..y7)…; … y7 = …(y0..y7)… }
+//     fdn_wet = y0 + y1 + … + y7
+// Each binding's right-hand side sees every name as its previous-sample
+// value, so all eight lines feed into each other through every row of the
+// matrix.
+//
+// Damping is applied per line, not to the sum: filtering only the sum breaks
+// the matrix's orthogonality at frequencies where the low-pass shifts phase,
+// which can push the loop gain above 1 near the cutoff. With the same
+// low-pass on every line's matrix-mixed feedback, LP·M = M·LP by linearity
+// and orthogonality survives, at the cost of eight low-passes.
+//
+// Line lengths are `time` times 1.0, 1.07, 1.16, 1.24, 1.32, 1.43, 1.53 and
+// 1.65, chosen so no two lines line up. The longest at `time`'s maximum
+// (800 ms × 1.65 = 1.32 s, plus up to 12 ms of `shimmer`) stays under the
+// 65,536-sample delay buffer at 48 kHz (1.37 s).
+//
+// Knobs: `time` (delay scale: room to cavern), `wobble` (tap modulation
+// depth), `decay` (FDN feedback gain), `damp` (per-line low-pass), `wet`,
+// `shimmer` (per-line modulation depth), and the `src_*` knobs of the pad
+// that feeds it.
+//
+// Limits:
+//   • Each line's feedback reads the previous sample of every line, so the
+//     matrix mix is one sample late compared with a textbook FDN; against
+//     60 ms or longer lines that is negligible.
+//   • The modulated delays bend pitch only by Doppler (the read tap
+//     sweeps): a wow-and-flutter wash, not a steady pitch shift.
+//   • `decay` stops at 0.95; at 1.0 the loop would never decay.
+
+tempo = 78bpm
+
+// ── mixing matrix — Walsh-Hadamard of order 8 (unitary, H₈/√8) ──────
+// Named once here; each FDN line below sums the lines by its row, H8[k].
+// To swap topologies (householder(8), or rows written out): change
+// this one line.
+H8 = hadamard(8)
+
+process spacestation(gate) {
+    // ── source — sustained pad: sine + fifth + octave ───────────────────
+    src_root    = param.log(55Hz, 880Hz)   220Hz  |> smooth(8ms)
+    src_attack  = param.lin(50ms, 1500ms)  350ms
+    src_release = param.lin(500ms, 5000ms) 2.4s
+    src_cutoff  = param.log(400Hz, 4kHz)   1.6kHz |> smooth(10ms)
+    src_level   = param.lin(0.0, 1.0)      0.45   |> smooth(100ms)
+
+    // ── the reverb ───────────────────────────────────────────────────────
+    time    = param.lin(60ms, 800ms) 250ms  |> smooth(20ms)
+    wobble  = param.lin(0ms, 15ms)   3ms    |> smooth(15ms)
+    decay   = param.lin(0.0, 0.95)   0.85   |> smooth(20ms)
+    damp    = param.log(400Hz, 8kHz) 2.4kHz |> smooth(15ms)
+    wet     = param.lin(0.0, 1.0)    0.72   |> smooth(100ms)
+    // per-line modulation depth: Doppler only, so a wow-and-flutter wash
+    // across closely detuned copies, not an octave shimmer
+    shimmer = param.lin(0ms, 12ms) 4ms |> smooth(30ms)
+
+    // glassy stack — pure sines so the FDN's HF damping has clean
+    // material to roll off (saw partials would mask the damping curve)
+    v1  = sine(src_root)
+    v2  = sine(src_root * 1.5)
+    v3  = sine(src_root * 2.0)
+    pad = (v1 + v2 * 0.55 + v3 * 0.35) * 0.33
+    env = ar(src_attack, src_release, gate)
+    dry = (pad * env) |> lpf(src_cutoff, 0.7)
+
+    // ── pre-diffusion — 4 allpasses, incommensurate cutoffs ─────────
+    // Smears the transient onset into a small cloud so the FDN has
+    // textured material to circulate, not a clean sine that would
+    // produce audible distinct echo taps for the first 100 ms.
+    diff = dry
+        |> allpass_fc(220Hz)
+        |> allpass_fc(740Hz)
+        |> allpass_fc(2.3kHz)
+        |> allpass_fc(6.1kHz)
+
+    // ── modulated taps ──────────────────────────────────────────────
+    // Two modulated delays at `time` and `time`·φ, LFO rates 0.27 and
+    // 0.41 Hz: slow drift, not vibrato. They put motion into what the FDN
+    // recirculates.
+    tap1   = delay_mod(diff, time, wobble, 0.27Hz)
+    tap2   = delay_mod(diff, time * 1.618, wobble * 0.7, 0.41Hz)
+    fdn_in = diff * 0.45 + (tap1 + tap2) * 0.35
+
+    // ── 8-line Hadamard FDN via multi-binding feedback ──────────────
+    // `H8 = hadamard(8)` (declared above) supplies the eight rows; each line
+    // sums them by its row, `H8[k]`. Swap the matrix by
+    // changing the `H8` line. Damping wraps each row before the gain
+    // (LP·M = M·LP). Each line is a `delay_mod` with its own LFO rate, so
+    // every pass through a line is swept by `shimmer` seconds.
+    feedback {
+        y0 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[0]), damp, 0.7) * decay,
+                       time, shimmer, 0.71Hz)
+        y1 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[1]), damp, 0.7) * decay,
+                       time * 1.07, shimmer, 1.13Hz)
+        y2 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[2]), damp, 0.7) * decay,
+                       time * 1.16, shimmer, 1.79Hz)
+        y3 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[3]), damp, 0.7) * decay,
+                       time * 1.24, shimmer, 2.31Hz)
+        y4 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[4]), damp, 0.7) * decay,
+                       time * 1.32, shimmer, 3.17Hz)
+        y5 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[5]), damp, 0.7) * decay,
+                       time * 1.43, shimmer, 4.27Hz)
+        y6 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[6]), damp, 0.7) * decay,
+                       time * 1.53, shimmer, 5.71Hz)
+        y7 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[7]), damp, 0.7) * decay,
+                       time * 1.65, shimmer, 7.13Hz)
+    }
+    fdn_wet = y0 + y1 + y2 + y3 + y4 + y5 + y6 + y7
+
+    // ── post-diffusion — smooth the echo grain at the FDN output ────
+    smooth = fdn_wet
+        |> allpass_fc(180Hz)
+        |> allpass_fc(530Hz)
+        |> allpass_fc(1.7kHz)
+        |> allpass_fc(4.9kHz)
+
+    // ── wet/dry ─────────────────────────────────────────────────────
+    // The 0.5 trim on the summed wet path brings it near the dry pad's
+    // level, so `wet` behaves as a crossfade.
+    out = (dry * (1.0 - wet) + smooth * 0.5 * wet) * src_level
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// Score — two sparse hits per 16-step bar at 78 bpm; each tail overlaps the
+// next note.
+//
+// Try: `time` ≈ 80 ms = a tight chorus-room; `time` ≈ 600 ms with `decay`
+// ≈ 0.93 = a long wash; `damp` ≈ 800 Hz = murky; `wobble` above 10 ms = the
+// taps inject detuned copies into the loop and the whole tail starts to
+// warble.
+// ─────────────────────────────────────────────────────────────────────
+
+"1 ~ ~ ~ ~ ~ ~ ~ 1 ~ ~ ~ ~ ~ ~ ~" -> spacestation -> out

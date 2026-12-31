@@ -1,0 +1,74 @@
+# A swap in the middle of a glide goes on from there, whatever drives the knob.
+source a
+| tempo = 107bpm
+| process v() {
+|     cut = param.lin(0.0, 1.0) 0.1 |> smooth(200ms)
+|     out = cut
+| }
+| "0.9" -> v.cut
+| v     -> out
+edit b a tempo => // an edit
+| // that changes nothing
+edit b a "0.9" => "0.9 0.9"
+start a
+twin a
+# After 5120 samples of a 9600-sample glide from 0.1 to 0.9.
+play 5120
+expect knob v.cut ~ 0.8314 0.001
+swap b
+expect structural = 1
+expect knob v.cut ~ 0.8314 0.001
+play 9600
+expect same
+
+# A signal: the sine's phase and the smoother both go on.
+source lfo
+| process v() {
+|     cut = param.lin(0.0, 1.0) 0.1 |> smooth(200ms)
+|     out = cut
+| }
+| lfo = sine(3Hz)
+| 0.5 + lfo * 0.25 -> v.cut
+| v                -> out
+edit lfo2 lfo process => /* an edit */ process
+start lfo
+twin lfo
+play 5120
+swap lfo2
+play 20000
+expect same
+
+# By hand: the page snaps a knob it carries to its target, by design.
+source hand
+| process v() {
+|     cut = param.lin(0.0, 1.0) 0.1 |> smooth(200ms)
+|     out = cut
+| }
+| v -> out
+start hand
+play 128
+knob v.cut 0.9
+play 5120
+# A little under the pattern's 0.8314: a hand's knob comes by a line of 10 ms first.
+expect knob v.cut ~ 0.82286 0.001
+swap hand
+expect knob v.cut = 0.9
+play 1
+expect last = 0.9
+
+# The hold between two steps of a knob's pattern carries through a rest.
+source hold
+| process v() {
+|     cut = param.lin(0.0, 1.0) 0.1
+|     out = cut
+| }
+| "0.75 ~ ~ ~" -> v.cut
+| v            -> out
+start hold
+twin hold
+play 0.4c
+expect last = 0.75
+swap hold
+play 0.5c
+expect last = 0.75
+expect same

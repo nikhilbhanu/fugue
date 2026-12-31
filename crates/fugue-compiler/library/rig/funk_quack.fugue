@@ -1,0 +1,166 @@
+// A compressor and an envelope filter that quacks as you dig in, into a clean amp: funk.
+
+// Play 16th-note chord scratches or single-note funk lines; pick harder for more quack.
+// Knobs: `squeeze`/`output` (compressor), `sens` (how far the filter opens), `peaky`
+// (resonance), `mode` (0 low-pass, 1 band-pass, 2 high-pass), `range` (1 is an octave or so higher),
+// `down` (1 sweeps down, not up), `volume`, `treble`/`bass`, `level`.
+// Its circuits are modelled on published ones (fugue's NOTICE.md).
+process funk_quack(in: audio) {
+    trim   = param.lin(0.0, 4.0)  1.0  |> smooth(20ms)
+    volume = param.lin(1.0, 10.0) 4.0  |> smooth(20ms)
+    treble = param.lin(0.0, 1.0)  0.5  |> smooth(20ms)
+    bass   = param.lin(0.0, 1.0)  0.5  |> smooth(30ms)
+    bright = param.step(0.0, 1.0) 1.0  |> smooth(20ms)
+    level  = param.lin(0.0, 1.0)  0.19 |> smooth(100ms)
+    x      = (in |> hpf(70Hz, 0.7)) * trim
+
+    // ── compressor: an OTA compressor. A detector cap, drained by a clamp on
+    //    each pick, sets the gain, so the attack takes a cycle or two and
+    //    higher notes squeeze harder; the cap recharges slowly. `squeeze` is
+    //    the sensitivity, `output` the level ──
+    squeeze  = param.lin(0.0, 1.0) 0.6   |> smooth(20ms)
+    output   = param.lin(0.0, 1.0) 0.137 |> smooth(100ms)
+    comp_th  = tanh((x - (x |> onepole_lp(0.38694417)) * 0.90377728) * -24.2205, 1.0)
+    comp_irs = 9653.0 / (497000.0 - 470000.0 * squeeze)
+    feedback {
+        comp_o  = clamp(0.85345 * comp_o
+                        + (comp_k + 6.63841 + abs(comp_k + 6.63841)) * comp_irs * comp_th,
+                        -1.675,
+                        2.457)
+        comp_h5 = clamp((comp_h5 + comp_o * 1.31826) * 0.998, -0.49647, 0.62596) - comp_o * 1.31826
+        comp_k  = comp_k
+                * 0.99998611
+            - (comp_o * 1.31826 + comp_h5 + 0.49647 - abs(comp_o * 1.31826 + comp_h5 + 0.49647))
+                * -0.091220
+    }
+    comp = comp_o * output * 0.81219
+
+    // ── envelope filter: a rectifier and hold cap light a lamp whose
+    //    photocells tune a state-variable filter. `sens` is the gain into
+    //    the detector, `peaky` the resonance, `range` 0 low / 1 high, `mode`
+    //    0 low-pass / 1 band-pass / 2 high-pass, `down` 0 sweeps up / 1 down.
+    //    The fixed trim on `quack` sets its level ──
+    sens     = param.lin(0.0, 1.0)  0.6 |> smooth(100ms)
+    peaky    = param.lin(0.0, 1.0)  0.9 |> smooth(20ms)
+    mode     = param.step(0.0, 2.0) 1.0 |> smooth(20ms)
+    range    = param.step(0.0, 1.0) 1.0 |> smooth(20ms)
+    down     = param.step(0.0, 1.0) 0.0 |> smooth(20ms)
+    filt_v1  = comp * (-120000.0 / (12500.0 * exp(4.3944 - 4.3944 * sens) - 9200.0))
+    filt_tg  = filt_v1 * (46.4545 - down * 91.909)
+    feedback filt_c9 = filt_c9 * 0.99990126
+        - 0.00084876
+        + clamp(filt_tg - filt_c9 * 0.99990126 + 0.00084876, 0.0, 0.09206360 - filt_c9 * 0.01334107)
+    filt_il  = clamp(filt_c9 + down * (7.2 - 2.0 * filt_c9), 0.0, 5.7)
+    feedback filt_l = filt_l
+        + (filt_il - filt_l)
+            * (0.000083333
+               + 0.00013157895 * filt_l
+               + (filt_il > filt_l) * (0.0016512667 - 0.00013157895 * filt_l))
+    filt_lp4 = pow(filt_l, 1.4)
+    filt_w   = (0.0000045454545 + filt_lp4 / (165565.42 + 1136.2 * filt_lp4))
+        * (2604.1667 + range * 3182.8704)
+    filt_g   = filt_w + filt_w * filt_w * filt_w * 0.33333333
+    filt_dg  = 80170.212 / (10125.0 + 1875.0 * exp(4.3944 * peaky)) + filt_g
+    filt_inv = 1.0 / (1.0 + filt_dg * filt_g)
+    filt_x   = filt_v1 * -4.680851
+    feedback {
+        filt_s1 = filt_s1 + 2.0 * filt_g * (filt_x - filt_dg * filt_s1 - filt_s2) * filt_inv
+        filt_s2 = filt_s2
+            + 2.0 * filt_g * (filt_g * (filt_x - filt_dg * filt_s1 - filt_s2) * filt_inv + filt_s1)
+    }
+    filt_s1p = @1(filt_s1)
+    filt_s2p = @1(filt_s2)
+    filt_lpo = (filt_s2 + filt_s2p) * 0.5
+    filt_bpo = (filt_s1 + filt_s1p) * -0.5
+    quack    = (filt_lpo
+                + clamp(mode, 0.0, 1.0)
+                    * (filt_bpo - filt_lpo)
+                + clamp(mode - 1.0, 0.0, 1.0)
+                    * ((filt_x - filt_dg * filt_s1p - filt_s2p) * filt_inv - filt_bpo))
+        * 0.2564
+
+    // ── first preamp stage and the tone stack (constants for 48 kHz) ──
+    st_in  = quack |> tape_sat(0.5263, 0.255)
+    st_t   = exp(treble * 1.6946) * 0.225 - 0.225
+    st_l   = exp(bass * 4.3944) * 0.012475 - 0.010475
+    st_iv  = 2.0 / (10787.602 + 8297794.0 * st_l)
+    st_k1  = (1514.3248 + 2406.0 * st_l) * st_iv
+    st_k3  = 7115821.0 * st_l * st_iv
+    st_xs  = st_in * st_iv * (5.919 * st_t - 31.738)
+    st_bx  = (902.20224 + 8473.2 * st_t + st_l * (717634.23 + 6497280.0 * st_t)) * st_xs
+    st_b3x = st_l * (1237082.1 + 12994560.0 * st_t) * st_xs
+    st_b1x = (192.2496 + 12.0 * st_t + 4812.0 * st_l) * st_xs
+    feedback {
+        st_s3     = st_s3 - st_iv * (st_bx + st_s1 + st_s2 + st_s3)
+        st_s2     = st_s2 + st_b1x - st_k1 * (st_bx + st_s1 + st_s2 + st_s3) + st_s3 + st_s3
+        st_s1     = st_k3 * (st_bx + st_s1 + st_s2 + st_s3) - st_b3x - st_s1
+        stack_out = st_bx + st_s1 + st_s2 + st_s3
+    }
+
+    // ── volume pot and bright cap, second preamp stage, mixer ──
+    amp_a   = exp(0.511686 * volume - 5.106806) - 0.010101
+    amp_ua  = 1.0 - amp_a
+    amp_aa  = amp_a * amp_ua
+    amp_vt2 = 1.26 / sqrt(1.0 + 32.322 * amp_aa * amp_aa)
+    amp_vk  = (amp_vt2 - 1.0) / (amp_vt2 + 1.0)
+    feedback amp_vap = amp_vk * stack_out + @1(stack_out) - amp_vk * amp_vap
+    amp_v1b = ((stack_out + bright * (2.256065 * amp_vt2 * amp_ua - 0.5) * (stack_out - amp_vap))
+               * amp_a)
+        |> tape_sat(0.5263, 0.255)
+    amp_c2  = amp_v1b - (amp_v1b |> onepole_lp(0.999699))
+    feedback amp_map = 0.10772 * amp_c2 + @1(amp_c2) - 0.10772 * amp_map
+    amp_v4b = (7.6726 * amp_map - 12.697 * amp_c2) |> tape_sat(0.5263, 0.255)
+    amp_x   = (amp_v4b - (amp_v4b |> onepole_lp(0.998731))) * -23.07
+
+    // ── power stage: one Newton step ──
+    amp_ye   = clamp(amp_x * 0.5, -1.19, 1.19)
+    amp_envb = abs(amp_ye) |> env_follow(23ms)
+    amp_mb   = 1.0 - 0.1 * amp_envb
+    amp_lp   = 1.7 - 0.17 * amp_envb
+    amp_vr   = amp_x - 0.98 * amp_ye
+    amp_v    = clamp(amp_vr, -amp_lp, amp_lp)
+    amp_pe   = abs(amp_v) - 1.0
+    feedback amp_s = amp_s * 0.999053 + (amp_pe - amp_s + abs(amp_pe - amp_s)) * 0.00520833
+    amp_c    = amp_mb - 0.5 - 0.5 * amp_s
+    amp_hv   = 0.5 * amp_v
+    amp_s1   = amp_s + 1.0
+    amp_ea   = amp_v - amp_s1
+    amp_eb   = -amp_v - amp_s1
+    amp_ua2  = amp_c + amp_hv - 0.33333 * abs(amp_ea)
+    amp_ub2  = amp_c - amp_hv - 0.33333 * abs(amp_eb)
+    amp_ia   = amp_ua2 + abs(amp_ua2)
+    amp_ib   = amp_ub2 + abs(amp_ub2)
+    amp_sa   = sqrt(amp_ia)
+    amp_sb   = sqrt(amp_ib)
+    amp_pw   = amp_ye
+        - (amp_ye - 0.35355 * (amp_ia * amp_sa - amp_ib * amp_sb))
+            / (1.0
+               + 0.866206
+                   * (amp_lp > abs(amp_vr))
+                   * (amp_sa * (1.0 - 0.8 * (amp_ea > 0.0))
+                      + amp_sb * (1.0 - 0.8 * (amp_eb > 0.0))))
+
+    // ── speaker load, plate ceiling ──
+    amp_load = amp_pw + 0.15476 * (amp_pw |> bpf(79.6Hz, 4.673))
+    amp_L    = 1.2 * amp_mb
+    amp_zz   = (amp_load + (amp_load |> hpf(1397Hz, 0.5)) * 0.744) / amp_L
+    amp_zc   = clamp(amp_zz, -0.7, 0.7)
+    amp_ceil = (amp_zc + 0.3 * ((amp_zz - amp_zc) |> tanh(3.3333))) * amp_L
+
+    // ── output transformer and an open-back 1x12 cabinet ──
+    amp_ob  = amp_ceil - (amp_ceil |> onepole_lp(0.9867322))
+    amp_c1  = amp_ob |> hpf(108.53Hz, 1.537)
+    amp_c2b = amp_c1 - 0.20973 * (amp_c1 |> bpf(467Hz, 2.1175))
+    amp_c3  = amp_c2b + 0.27735 * (amp_c2b |> bpf(2053Hz, 6.793))
+    amp_c4  = amp_c3 + 1.54028 * (amp_c3 |> bpf(3200Hz, 1.9354))
+    amp_cab = amp_c4 |> lpf(3500Hz, 0.71) |> lpf(8kHz, 1.44)
+    // room
+    feedback rm_ap = 0.6 * @330(rm_ap) - 0.6 * amp_cab + @331(amp_cab)
+    feedback {
+        rm_l = rm_ap + 0.4 * (@1102(rm_l) + @1103(rm_l))
+        rm_r = rm_ap + 0.4 * (@1380(rm_r) + @1381(rm_r))
+    }
+    out = (((amp_cab + 0.1 * rm_l) * level, (amp_cab + 0.1 * rm_r) * level) |> tanh(1.28)) * 0.78125
+}
+
+live -> funk_quack -> out

@@ -1,0 +1,14 @@
+// A clean boost, up to 26.7 dB: louder and nothing else, until it runs out of battery at 3 V.
+//
+// What it does is push the next thing. Modelled on a published circuit
+// (fugue's NOTICE.md). 1.0 in is 1 V.
+
+process clean_boost(in: audio) {
+    drive = param.lin(0, 1) 0.5 |> smooth(100ms)
+    level = param.lin(0, 1) 0.6 |> smooth(150ms)
+
+    gain = 1 + 56 / (2.7 + 500 * pow(1 - drive, 3))
+    out  = (in * gain |> rails(-3, 3)) * level
+}
+
+live -> clean_boost -> out

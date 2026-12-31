@@ -1,0 +1,27 @@
+// A compressor pedal: evens out picking and holds notes up, for a guitar or a plucked line.
+// Modelled on published analyses (fugue's NOTICE.md).
+
+process compressor(in: audio) {
+    squeeze = param.lin(0.0, 1.0)  0.5   |> smooth(200ms)  // how much is evened out
+    level   = param.lin(0.0, 0.55) 0.144 |> smooth(150ms)
+
+    // A detector cap, drained by a clamp on each pick, sets the gain, so the
+    // attack takes a cycle or two and higher notes squeeze harder; the cap
+    // recharges slowly.
+    comp_th  = tanh((in - (in |> onepole_lp(0.38694417)) * 0.90377728) * -24.2205, 1.0)
+    comp_irs = 9653.0 / (497000.0 - 470000.0 * squeeze)
+    feedback {
+        comp_o  = clamp(0.85345 * comp_o
+                        + (comp_k + 6.63841 + abs(comp_k + 6.63841)) * comp_irs * comp_th,
+                        -1.675,
+                        2.457)
+        comp_h5 = clamp((comp_h5 + comp_o * 1.31826) * 0.998, -0.49647, 0.62596) - comp_o * 1.31826
+        comp_k  = comp_k
+                * 0.99998611
+            - (comp_o * 1.31826 + comp_h5 + 0.49647 - abs(comp_o * 1.31826 + comp_h5 + 0.49647))
+                * -0.091220
+    }
+    out = comp_o * level * 0.81219
+}
+
+live -> compressor -> out

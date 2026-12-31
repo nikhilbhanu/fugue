@@ -1,0 +1,24 @@
+// A transparent drive: the clean guitar with a clipped middle blended under it.
+//
+// At 0 `drive` is a clean boost. Turned up, it swaps the clean treble for the clipped middle, and
+// the clean lows always stay, so the pick still comes through. Modelled on a published circuit
+// (fugue's NOTICE.md). `tone` lifts or cuts what is over 400 Hz. 1.0 in is 1 V.
+
+process clean_blend(in: audio) {
+    drive = param.lin(0, 1) 0.5 |> smooth(20ms)
+    tone  = param.lin(0, 1) 0.5 |> smooth(20ms)
+    level = param.lin(0, 1) 0.1 |> smooth(150ms)
+
+    clean = 1 - drive
+    // The driven path: a push over 1 kHz, more so as the gain comes up, into germanium diodes.
+    bite  = rc_low(in + 10 * rc_high(in, 1.06kHz), 900Hz) * 90 * drive / (drive + 0.1)
+    hot   = rc_low(bite, 1kHz) / (17 + 100 * clean) + rc_high(bite, 1kHz) / (4 + 100 * clean)
+    edge  = hot |> diodes(0.44)
+    dry   = @5(in)
+    warm  = dry * (2.3 + 2.7 * clean * clean * clean) + rc_high(dry, 5kHz) * 16 * clean
+    body  = rc_low(edge * 3.6 + warm, 1.3kHz)
+    r     = 11.8 - 10 * tone
+    out   = (body + rc_high(body, 6.7kHz / r) * (16.5 / r - 2)) * level
+}
+
+live -> clean_blend -> out

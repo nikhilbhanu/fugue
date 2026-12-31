@@ -1,0 +1,27 @@
+// Landslide: one bar of drums, from a walk to a blur in a minute, and off the edge.
+// No pattern plays: a count of
+// sixteenths runs faster and faster, and a row of ones and noughts for each drum says which of them it strikes.
+
+kick_row  = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]
+snare_row = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1]
+hat_row   = [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]
+
+hit(struck, time) = adsr(0s, time, 0, time, 0, struck)
+
+process drums() -> (audio, audio) {
+    // 60 beats a minute, doubling every twelve seconds; 0.6931 is ln 2
+    minute = phasor(1 / 60s)
+    place  = 4 * 12 / 0.6931 * (pow(2, minute * 5) - 1)
+    early  = fract(place) < 0.5
+
+    boom  = hit(kick_row[place] * early, 240ms)
+    crack = hit(snare_row[place] * early, 150ms)
+    tick  = hit(hat_row[place] * early, 45ms)
+
+    kick  = sine(46Hz + 150Hz * pow(boom, 6)) * boom * 0.4
+    snare = ((noise(3) |> bpf(1.9kHz, 0.4)) * 0.5 + sine(190Hz) * 0.3) * crack * 0.7
+    hat   = (noise(8) |> hpf(8kHz, 0.5)) * tick * 0.1
+    out   = (kick + snare |> pan(0)) + (hat |> pan(0.4))
+}
+
+drums -> out

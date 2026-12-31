@@ -1,0 +1,186 @@
+// A wall of fuzz that drifts in pitch, with reversed-style swells and a long wash: shoegaze.
+
+// The wash swells when you stop. Strum big open chords and let them ring.
+// Knobs: `sens` (raise for quiet pickups), `drive`/`tone` (fuzz), `glide` (pitch drift), `reverse`,
+// `reverb` (the wash), `bloom` (how far the wash ducks while you play), `level`.
+// Its circuits are modelled on published ones (fugue's NOTICE.md).
+
+// Antialiasing for the clippers. UP makes eight points of each sample for a clipper to work on,
+// and DOWN filters its answers back to one, five samples late.
+UP   = [[-0.005198, -0.062403, 0.567601, 0.567601, -0.062403, -0.005198],
+        [0.0, -0.073264, 0.461367, 0.661722, -0.037784, -0.01204],
+        [0.0, -0.069633, 0.349597, 0.736955, 0.0052, -0.022119],
+        [0.0, -0.060153, 0.242703, 0.784853, 0.066991, -0.034394],
+        [0.0, -0.047531, 0.146843, 0.801377, 0.146843, -0.047531],
+        [0.0, -0.034394, 0.066991, 0.784853, 0.242703, -0.060153],
+        [0.0, -0.022119, 0.0052, 0.736955, 0.349597, -0.069633],
+        [0.0, -0.01204, -0.037784, 0.661722, 0.461367, -0.073264]]
+DOWN = [[0.0, -0.00206, -0.003469, -0.004926, -0.006363, -0.007591, -0.008441, -0.008649],
+        [-0.008246, -0.001754, 0.004729, 0.01289, 0.022711, 0.033887, 0.046038, 0.058534],
+        [0.070796, 0.078949, 0.086127, 0.090707, 0.092262, 0.090707, 0.086127, 0.078949],
+        [0.070796, 0.058534, 0.046038, 0.033887, 0.022711, 0.01289, 0.004729, -0.001754],
+        [-0.008246, -0.008649, -0.008441, -0.007591, -0.006363, -0.004926, -0.003469, -0.00206]]
+
+process shoegaze(in: audio) {
+    // ── input ──────────────────────────────────────────────────────────
+    trim    = param.lin(0.0, 8.0) 2.0 |> smooth(20ms)
+    dry     = (in |> hpf(60Hz, 0.7)) * trim
+    // how hard you are playing, 0..1. `sens` sets how much playing counts
+    // as loud; raise it for quiet pickups.
+    sens    = param.lin(1.0, 30.0) 8.0 |> smooth(300ms)
+    playing = clamp((dry |> env_follow(80ms)) * sens, 0.0, 1.0)
+
+    // ── fuzz: a booster into two diode-clipping stages, then a tone control
+    //    that blends low-pass and high-pass with a mid scoop. Both clippers
+    //    are antialiased (first-order antiderivative). `drive` and `tone`
+    //    are its knobs; its volume is the fixed trim on `fuzz` ──
+    drive    = param.lin(0.0, 1.0) 0.7  |> smooth(20ms)
+    tone     = param.lin(0.0, 1.0) 0.49 |> smooth(20ms)
+    fuzz_xh  = dry - (dry |> onepole_lp(0.99466406))
+    fuzz_c4  = ((fuzz_xh |> onepole_lp(0.86468258)) |> tape_sat(-2.76477, -0.052338)) * 3.10073
+    fuzz_rb  = drive * 100.0 + 0.56
+    fuzz_bb  = drive * 100.0 + 129.15
+    fuzz_den = fuzz_rb * (fuzz_bb - fuzz_rb - fuzz_rb)
+        + (fuzz_bb - fuzz_rb - fuzz_rb - 28.0303) * 28.0303
+    fuzz_cb  = 1.0 - 0.20833333 * (fuzz_bb / fuzz_den - 1.0 / fuzz_bb)
+    fuzz_s2  = fuzz_c4 - (fuzz_c4 |> onepole_lp(fuzz_cb))
+    fuzz_u1  = (fuzz_s2 |> onepole_lp(0.85112505)) * (fuzz_rb / fuzz_den * -15210.2)
+    feedback {
+        let fuzz_di = fuzz_u1 - fuzz_dq
+        fuzz_dq     = fuzz_dq
+            + 0.0075698225
+                * (fuzz_di
+                   - clamp(fuzz_di * 1000000.0, -1.0, 1.0)
+                       * ln(abs(fuzz_di) + sqrt(fuzz_di * fuzz_di + 1.0)))
+    }
+    fuzz_dw = ((fuzz_u1, @1(fuzz_u1), @2(fuzz_u1), @3(fuzz_u1), @4(fuzz_u1), @5(fuzz_u1))
+               |> mix(UP))
+        - fuzz_dq
+    fuzz_da = clamp(fuzz_dw * 1000000.0, -1.0, 1.0)
+        * ln(abs(fuzz_dw) + sqrt(fuzz_dw * fuzz_dw + 1.0))
+    fuzz_dp = (fuzz_dw[1],
+               fuzz_dw[2],
+               fuzz_dw[3],
+               fuzz_dw[4],
+               fuzz_dw[5],
+               fuzz_dw[6],
+               fuzz_dw[7],
+               @1(fuzz_dw[0]))
+    fuzz_dz = (fuzz_da[1],
+               fuzz_da[2],
+               fuzz_da[3],
+               fuzz_da[4],
+               fuzz_da[5],
+               fuzz_da[6],
+               fuzz_da[7],
+               @1(fuzz_da[0]))
+    fuzz_dd = fuzz_dw - fuzz_dp
+    fuzz_dy = ((fuzz_dw * fuzz_da
+                - sqrt(fuzz_dw * fuzz_dw + 1.0)
+                - fuzz_dp * fuzz_dz
+                + sqrt(fuzz_dp * fuzz_dp + 1.0))
+                   * fuzz_dd
+               + 0.05
+                   * (fuzz_da + fuzz_dz))
+        / (fuzz_dd * fuzz_dd + 0.1)
+    fuzz_dv = (sum(fuzz_dy * DOWN[0])
+               + sum(@1(fuzz_dy) * DOWN[1])
+               + sum(@2(fuzz_dy) * DOWN[2])
+               + sum(@3(fuzz_dy) * DOWN[3])
+               + sum(@4(fuzz_dy) * DOWN[4]))
+            * 20.0
+        + fuzz_dq
+    fuzz_c3 = fuzz_dv * 0.00121063
+    fuzz_u2 = ((fuzz_c3 - (fuzz_c3 |> onepole_lp(0.98852476))) |> onepole_lp(0.81932182)) * -135.59
+    feedback {
+        let fuzz_ei = fuzz_u2 - fuzz_eq
+        fuzz_eq     = fuzz_eq
+            + 0.0058150445
+                * (fuzz_ei
+                   - clamp(fuzz_ei * 1000000.0, -1.0, 1.0)
+                       * ln(abs(fuzz_ei) + sqrt(fuzz_ei * fuzz_ei + 1.0)))
+    }
+    fuzz_ew  = ((fuzz_u2, @1(fuzz_u2), @2(fuzz_u2), @3(fuzz_u2), @4(fuzz_u2), @5(fuzz_u2))
+                |> mix(UP))
+        - fuzz_eq
+    fuzz_ea  = clamp(fuzz_ew * 1000000.0, -1.0, 1.0)
+        * ln(abs(fuzz_ew) + sqrt(fuzz_ew * fuzz_ew + 1.0))
+    fuzz_ep  = (fuzz_ew[1],
+                fuzz_ew[2],
+                fuzz_ew[3],
+                fuzz_ew[4],
+                fuzz_ew[5],
+                fuzz_ew[6],
+                fuzz_ew[7],
+                @1(fuzz_ew[0]))
+    fuzz_ez  = (fuzz_ea[1],
+                fuzz_ea[2],
+                fuzz_ea[3],
+                fuzz_ea[4],
+                fuzz_ea[5],
+                fuzz_ea[6],
+                fuzz_ea[7],
+                @1(fuzz_ea[0]))
+    fuzz_ed  = fuzz_ew - fuzz_ep
+    fuzz_ey  = ((fuzz_ew * fuzz_ea
+                 - sqrt(fuzz_ew * fuzz_ew + 1.0)
+                 - fuzz_ep * fuzz_ez
+                 + sqrt(fuzz_ep * fuzz_ep + 1.0))
+                    * fuzz_ed
+                + 0.05
+                    * (fuzz_ea + fuzz_ez))
+        / (fuzz_ed * fuzz_ed + 0.1)
+    fuzz_ev  = (sum(fuzz_ey * DOWN[0])
+                + sum(@1(fuzz_ey) * DOWN[1])
+                + sum(@2(fuzz_ey) * DOWN[2])
+                + sum(@3(fuzz_ey) * DOWN[3])
+                + sum(@4(fuzz_ey) * DOWN[4]))
+            * 3.58624
+        + fuzz_eq
+    fuzz_c2  = fuzz_ev * 0.0382194
+    fuzz_gl  = -1.38879 + tone * (0.613319 + tone * -0.114438)
+    fuzz_gh  = 0.495686 + tone * (-3.66811 + tone * -0.621756)
+    fuzz_gx  = 0.0317117 + tone * (-2.31736 + tone * -1.08762)
+    fuzz_tw  = (fuzz_c2 |> onepole_lp(0.92056378)) * fuzz_gl
+        - (fuzz_c2 |> onepole_lp(0.78346763)) * fuzz_gh
+        + fuzz_c2 * fuzz_gx
+    fuzz_out = fuzz_tw - (fuzz_tw |> onepole_lp(0.99753887))
+    fuzz     = fuzz_out * 1.2012
+
+    // ── speaker: a 4x12-style cabinet, six filters ─────────────────────
+    cab = fuzz
+        |> hpf(89Hz, 0.5)
+        |> peak(1340Hz, -1.7dB, 4.0)
+        |> peak(2216Hz, 4.2dB, 4.0)
+        |> peak(3803Hz, 8.8dB, 1.47)
+        |> lpf(3500Hz, 0.76)
+        |> lpf(7212Hz, 0.5)
+
+    // ── glide: each side drifts in pitch by itself ─────────────────────
+    glide  = param.lin(0.0, 2.0) 1.0 |> smooth(100ms)
+    wall_l = cab |> delay(6ms + (sine(0.23Hz) * 3ms + sine(0.61Hz) * 1ms) * glide)
+    wall_r = cab |> delay(6ms + (sine(0.17Hz) * 3ms + sine(0.53Hz) * 1ms) * glide)
+
+    // ── reverse reverb: echoes that get louder, then stop ──────────────
+    reverse = param.lin(0.0, 1.5) 0.8 |> smooth(30ms)
+    rev_l   = sum((wall_l |> fan(4) |> delay([12ms, 36ms, 60ms, 84ms])) * [0.06, 0.13, 0.25, 0.46])
+        |> lpf(5kHz, 0.7)
+    rev_r   = sum((wall_r |> fan(4) |> delay([24ms, 48ms, 72ms, 96ms])) * [0.09, 0.18, 0.34, 0.62])
+        |> lpf(5kHz, 0.7)
+
+    // ── wash: a long dark tail that ducks while you play ───────────────
+    reverb = param.lin(0.0, 1.5) 0.7 |> smooth(30ms)
+    bloom  = param.lin(0.0, 1.0) 0.6 |> smooth(300ms)
+    send_l = wall_l + rev_l
+    send_r = wall_r + rev_r
+    tail_l = (send_l + (send_l |> delay_fb(410ms, 0.5)) * 0.5) |> fdn8(3.0, 3.2kHz, 0.9)
+    tail_r = (send_r + (send_r |> delay_fb(530ms, 0.5)) * 0.5) |> fdn8(3.4, 2.8kHz, 0.9)
+    duck   = 1.0 - bloom * playing
+
+    // ── out ────────────────────────────────────────────────────────────
+    level = param.lin(0.0, 1.0) 0.159 |> smooth(200ms)
+    out   = (((wall_l * 0.6 + rev_l * reverse + tail_l * reverb * duck) |> tanh(1.2)) * level,
+             ((wall_r * 0.6 + rev_r * reverse + tail_r * reverb * duck) |> tanh(1.2)) * level)
+}
+
+live -> shoegaze -> out

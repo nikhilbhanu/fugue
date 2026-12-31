@@ -1,0 +1,113 @@
+# What is written for one instant lands on one sample: a note's pitch, its gate
+# opening and closing, its trig, a knob's step and a mask's edge. Here each is
+# written twice and subtracted, so `out` is 0 at every sample while they agree,
+# and not on the first sample where one is early or late. A mask goes to its step ahead
+# of it, so there it is struck: it is all the way on that sample, and was not on the one
+# before. Of the 121 whole tempos
+# from 60 to 180, all but 15 put a sixteenth between two samples.
+blocks 128 64 32 1
+source at120
+| tempo = 120bpm
+| // `k` is the note once more, `g` the gate, and `held` is `k` caught by the trig.
+| process mono(note, gate, trig) {
+|     k    = param.lin(0, 900) 0
+|     g    = param.lin(0, 1)   0
+|     hz   = note / 1Hz
+|     open = ar(0.001ms, 0.001ms, gate) > 0.5
+|     hit  = adsr(0.001ms, 0.001ms, 0.0, 0.001ms, gate, trig) > 0.5
+|     feedback held = held + (k - held) * hit
+|     out  = (abs(hz - k) + abs(open - g) + abs(hz - held)) * 0.001
+| }
+| process poly(note, gate, trig) voices 4 {
+|     k    = param.lin(0, 900) 0
+|     open = ar(0.001ms, 0.001ms, gate) > 0.5
+|     hit  = adsr(0.001ms, 0.001ms, 0.0, 0.001ms, gate, trig) > 0.5
+|     feedback held = held + (k - held) * hit
+|     out  = abs(note / 1Hz - held) * open * 0.001
+| }
+| // Struck by a route of its own, under one long note; `r` is a signal route's.
+| process struck(note, gate, trig) {
+|     k   = param.lin(0, 9) 0
+|     r   = param.lin(0, 1) 0
+|     hit = adsr(0.001ms, 0.001ms, 0.0, 0.001ms, gate, trig) > 0.5
+|     feedback held = held + (k - held) * hit
+|     out = (abs(k - held) + abs(r - phasor(3Hz)) + 0.0 * note / 1Hz) * 0.1
+| }
+| // A steady 1 through a mask, struck where the mask opens and where it shuts.
+| process one() { out = 1.0 }
+| process opens(x: audio, gate, trig) {
+|     hit = adsr(0.001ms, 0.001ms, 0.0, 0.001ms, gate, trig) > 0.5
+|     out = hit * (abs(1.0 - x) + (@1(x) >= 1.0))
+| }
+| process shuts(x: audio, gate, trig) {
+|     hit = adsr(0.001ms, 0.001ms, 0.0, 0.001ms, gate, trig) > 0.5
+|     out = hit * (abs(x) + (@1(x) <= 0.0))
+| }
+| "[100 200 300] ~ [400 [500 600] 700 800] [~ 100 ~ 300 ~]" |> fast(12)               -> mono
+| "[100 200 300] ~ [400 [500 600] 700 800] [~ 100 ~ 300 ~]" |> fast(12)               -> mono.k
+| "[1 1 1] 0 [1 [1 1] 1 1] [0 1 0 1 0]" |> fast(12)                                   -> mono.g
+| "[100 200 300] ~ [400 [500 600] 700 800] [~ 100 ~ 300 ~]" |> fast(12) |> late(1/70) -> poly
+| "[100 200 300] ~ [400 [500 600] 700 800] [~ 100 ~ 300 ~]" |> fast(12) |> late(1/70) -> poly.k
+| "100"                                                                               -> struck.note
+| "[1 1 1] [1 1 1 1 1] 1 [1 1 1 1 1 1 1]" |> fast(4)                                  -> struck.trig
+| "[1 2 3] [4 5 6 7 8] 9 [1 2 3 4 5 6 7]" |> fast(4)                                  -> struck.k
+| phasor(3Hz)                                                                         -> struck.r
+| "1 ~ 1 [~ 1 ~ 1 ~]" |> fast(12)                                                     -> opens
+| "~ 1 ~ [1 ~ 1 ~ 1]" |> fast(12)                                                     -> shuts
+| one * "[[1 1 1] 0 [1 [1 1] 1 1] [0 1 0 1 0]]*12"                                    -> opens -> out
+| one * "[[1 1 1] ~ [1 [1 1] 1 1] [~ 1 ~ 1 ~]]*12"                                    -> shuts -> out
+| mono                                                                                -> out
+| poly                                                                                -> out
+| struck                                                                              -> out
+start at120
+play 0.25c
+expect loudest = 0
+edit at61 at120 120bpm => 61bpm
+start at61
+play 0.25c
+expect loudest = 0
+edit at73 at120 120bpm => 73bpm
+start at73
+play 0.25c
+expect loudest = 0
+edit at91 at120 120bpm => 91bpm
+start at91
+play 0.25c
+expect loudest = 0
+edit at97 at120 120bpm => 97bpm
+start at97
+play 0.25c
+expect loudest = 0
+edit at103_5 at120 120bpm => 103.5bpm
+start at103_5
+play 0.25c
+expect loudest = 0
+edit at113 at120 120bpm => 113bpm
+start at113
+play 0.25c
+expect loudest = 0
+edit at133 at120 120bpm => 133bpm
+start at133
+play 0.25c
+expect loudest = 0
+edit at149 at120 120bpm => 149bpm
+start at149
+play 0.25c
+expect loudest = 0
+edit at163 at120 120bpm => 163bpm
+start at163
+play 0.25c
+expect loudest = 0
+edit at174_6 at120 120bpm => 174.6bpm
+start at174_6
+play 0.25c
+expect loudest = 0
+edit at241 at120 120bpm => 241bpm
+start at241
+play 0.25c
+expect loudest = 0
+# Hours in, where a cycle is a large number.
+seek 777777777
+play 0.25c
+play 0.25c
+expect loudest = 0

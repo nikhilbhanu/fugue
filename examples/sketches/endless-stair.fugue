@@ -1,0 +1,13 @@
+// Endless stair: a tone that climbs for ever and never gets higher (Shepard, Risset).
+// Ten sines an octave apart glide up together; each fades in at the bottom and out at the top.
+
+process stair() {
+    turn = phasor(0.025Hz)                   // one octave in 4 seconds
+    pos  = par(i, 10, fract(turn + i / 10))  // where each sine stands, 0 at the bottom and 1 at the top
+    out  = sum(sine(20Hz * pow(2, pos * 10)) * (0.5 - 0.5 * cos(6.2832 * pos))) * 0.05
+}
+process hall = fx.hall { level = 0.5 }
+
+stair -> out
+stair -> hall
+hall  -> out

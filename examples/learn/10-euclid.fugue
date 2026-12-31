@@ -1,0 +1,52 @@
+// Euclid: `1(3,8)` spreads three strikes as evenly as they go over eight steps. Six players, five counts.
+// Listen for: five of them share sixteen steps and lock; the wood block has twelve, so it leans against them
+//   and falls back in on every downbeat. The thumb piano is three counts in one quote: 5, 3 and 2.
+// Change by hand: the wood block's `1(7,12)` to `1(5,12)`, or the kick's `1(3,8)` to `1(5,8)`.
+// Listen for 40 seconds.
+
+tempo = 112bpm
+
+process kick = drums.kick {
+    freq  = 50Hz
+    bend  = 0
+    punch = 0.2
+    decay = 140ms
+    drive = 4
+    level = 0.13
+}
+process rim = drums.snare { wires = 0.05; freq = 420Hz; ring = 60ms; decay = 60ms; level = 0.2 }
+process wood(trig) {
+    ring = adsr(0s, 70ms, 0, 70ms, 0, trig)
+    out  = (sine(1.18kHz) + sine(1.87kHz) * 0.5) * ring * ring * 0.16
+}
+process shaker = drums.hat { decay = 45ms; color = 9kHz; level = 0.2 }
+process thumb(note, gate, trig) voices 6 {
+    tine = sine(note) * adsr(1ms, 700ms, 0, 500ms, gate, trig)
+    buzz = sine(note * 5.8) * adsr(0s, 40ms, 0, 40ms, gate, trig) * 0.25
+    out  = (tine + buzz) * 0.13
+}
+process bass(note, gate, trig) {
+    out = (tri(note) + saw(note) * 0.35 |> lpf(450Hz, 0.3))
+        * adsr(6ms, 300ms, 0.7, 80ms, gate, trig)
+        * 0.18
+}
+process room = fx.room { size = 1.4; tail = 0.7; level = 0.25 }
+
+"1(3,8)"                                                         -> kick
+"1(5,16)" |> late(1/8)                                           -> rim
+"1(7,12)"                                                        -> wood
+"1(11,16)"                                                       -> shaker
+"[0.65 0.3 0.45 0.3]*4"                                          -> shaker.vel
+"[<a4 c5 f4 g4>(5,16), <e5 g5 c5 d5>(3,8), <c6 b5 a5 b5>(2,16)]" -> thumb
+"<a1 a1 f1 g1>(3,8)"                                             -> bass
+
+kick                -> out
+bass                -> out
+rim    |> pan(0.3)  -> out
+wood   |> pan(-0.5) -> out
+shaker |> pan(0.45) -> out
+thumb  |> pan(0.15) -> out
+thumb  * 0.7        -> room
+rim    * 0.5        -> room
+wood   * 0.4        -> room
+room                -> out

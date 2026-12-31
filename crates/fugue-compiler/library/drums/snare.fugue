@@ -1,0 +1,69 @@
+// A snare drum: a skin of two tuned tones that sag in pitch, wires of noise under it, and a stick.
+//
+// `wires` goes from all skin to all wires. The skin rings for `ring`, its strike standing over that
+// by `snap`; the wires rattle for `decay`. `color`, `q` and `cutoff` shape the noise, `tone` all of it.
+//
+// As it starts it is a 14-inch drum, struck hard. Other snares: the first two and the last are
+// set by hand, the others found by fitting the knobs to recordings (listed in fugue's NOTICE.md):
+//
+//   drums.snare { freq = 200Hz; bend = 0; ring = 140ms; wires = 0.7; decay = 125ms; snap = 0.2; tick = 0.2; q = 0.1; cutoff = 1.2kHz; tone = 1; drive = 1.3; level = 0.12 }  // an analog snare, a tone and a hiss
+//   drums.snare { freq = 155Hz; bend = 0; ring = 115ms; wires = 0.5; decay = 115ms; snap = 0; tick = 0; color = 1.5kHz; q = 0.1; cutoff = 600Hz; tone = 0.9; drive = 3; level = 0.05 }  // a low electronic snare, short and flat
+//   drums.snare { freq = 230Hz; bend = 0.63; ring = 61ms; wires = 0.14; decay = 360ms; snap = 0.06; tick = 0.15; color = 450Hz; q = 0.92; cutoff = 780Hz; tone = 1; level = 0.37 }  // muted, tight and dry
+//   drums.snare { freq = 150Hz; bend = 0.4; ring = 590ms; wires = 0.51; decay = 500ms; snap = 0.84; tick = 0.36; color = 330Hz; q = 0.47; cutoff = 100Hz; tone = 0.38; level = 0.3 }  // big and deep
+//   drums.snare { freq = 300Hz; bend = 0.66; ring = 1s; wires = 0.67; decay = 450ms; snap = 0.98; tick = 0; color = 550Hz; q = 0.13; cutoff = 170Hz; tone = 0.43; level = 0.24 }  // small and high
+//   drums.snare { freq = 160Hz; bend = 0.51; ring = 710ms; wires = 0.51; decay = 520ms; snap = 0.95; tick = 0; q = 0; cutoff = 120Hz; tone = 0.38; level = 0.2 }  // a slack drum, struck softly
+//   drums.snare { freq = 250Hz; bend = 0.38; ring = 270ms; wires = 0.45; decay = 420ms; snap = 0.58; tick = 0.14; q = 0.47; cutoff = 130Hz; tone = 0.54; level = 0.33 }  // loud, across a room
+//   drums.snare { freq = 190Hz; bend = 0.87; ring = 180ms; wires = 0.95; decay = 350ms; snap = 0.41; tick = 0; q = 0.69; cutoff = 2.3kHz; tone = 0.02; drive = 2.5; level = 0.36 }  // all wires
+//   drums.snare { freq = 190Hz; bend = 0.3; ring = 160ms; wires = 0.6; decay = 220ms; snap = 0.2; tick = 0.15; color = 4.5kHz; q = 0.1; cutoff = 1.2kHz; tone = 0.85; level = 0.15 }  // a tight electronic snare
+
+process snare(trig, vel) {
+    freq   = param.log(80Hz, 500Hz)  180Hz
+    bend   = param.lin(0, 1)         0.7   |> smooth(20ms)
+    ring   = param.log(20ms, 2s)     460ms
+    wires  = param.lin(0, 1)         0.4   |> smooth(50ms)
+    decay  = param.log(20ms, 2s)     490ms
+    snap   = param.lin(0, 1)         0.92  |> smooth(50ms)
+    tick   = param.lin(0, 1)         0.2   |> smooth(10ms)
+    color  = param.log(300Hz, 10kHz) 300Hz |> smooth(30ms)
+    q      = param.lin(0, 1)         0.53  |> smooth(50ms)
+    cutoff = param.log(100Hz, 4kHz)  470Hz |> smooth(10ms)
+    tone   = param.lin(0, 1)         0.55  |> smooth(30ms)
+    drive  = param.lin(0.5, 8)       0.5   |> smooth(150ms)
+    level  = param.lin(0, 0.4)       0.3   |> smooth(50ms)
+
+    // Seconds since the strike, off an envelope that takes four to fall to a hundredth. The strike
+    // also takes `freq` as it stands: turning it bends no drum that is already ringing.
+    clock = adsr(0s, 4s, 0, 4s, 0, trig)
+    since = -ln(max(clock, 0.0001)) * 0.8686
+    feedback pitch = pitch + (freq / 1Hz - pitch) * (clock >= 1)
+
+    // The turns of two tones of the skin: `bend` starts them up to an octave high, and they fall
+    // in 40 ms.
+    mode  = [1.0, 1.59]
+    turns = par(i,
+                2,
+                (since + bend * (1 - adsr(0s, 40ms, 0, 40ms, 0, trig)) * 0.0087) * pitch * mode[i])
+    tones = sin(6.283185 * (turns - floor(turns)))
+    knock = adsr(0s, ring * 0.3, 0, ring * 0.3, 0, trig)
+    skin  = (tones[0] + tones[1] * 0.5) * lerp(adsr(0s, ring, 0, ring, 0, trig), knock, snap)
+
+    // The wires swell for some 20 ms after the stick, then rattle for `decay`.
+    hiss   = noise(6182373)
+    swell  = 1 - adsr(0s, 50ms, 0, 50ms, 0, trig) * 0.8
+    rattle = hiss * adsr(0s, decay, 0, decay, 0, trig) * swell
+    stick  = hiss * adsr(0s, 2ms, 0, 2ms, 0, trig) * tick * 4
+
+    // The noise from `cutoff` up, with a hump at `color` that `q` makes narrow; all of it up to `tone`.
+    wide = rattle * wires + stick |> hpf(cutoff, 0.7)
+    hump = wide |> bpf(color, 0.5 * pow(12, q))
+    drum = wide * (1 - q) + hump * 4 + skin * (1 - wires) |> lpf(2kHz * pow(10, tone), 0.7)
+
+    // A strike holds its own `vel`, so a drum that rings keeps it under the next one. What still rang
+    // at the old one is let go over 8 ms. `level` is the fader over all of it.
+    dry = tanh(drum, drive)
+    go  = adsr(0s, 8ms, 0, 8ms, 0, trig)
+    feedback rest = rest + (@1(dry) * (@1(vel) - vel) - rest) * (go >= 1)
+    out = (dry * vel + rest * go) * level * 2
+}
+
+"~ 1 ~ 1" -> snare -> out

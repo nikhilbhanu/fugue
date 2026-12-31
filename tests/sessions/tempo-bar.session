@@ -1,0 +1,82 @@
+# A tempo edit while a delay reads `bar`: the echo's time glides to the new
+# length, so nothing jumps, and then stands on it to the bit. `out` is the size
+# of the step from each sample to the next: at most 0.0144 for the tone alone.
+source a
+| tempo = 120bpm
+| process v() {
+|     echo = (sine(220Hz) * 0.5) |> delay(bar / 8)
+|     out  = abs(echo - @1(echo))
+| }
+| v -> out
+edit slow a 120bpm => 90bpm
+edit fast a 120bpm => 180bpm
+start a
+twin slow
+play 48000
+expect loudest ~ 0.0144 0.00001
+swap slow
+expect structural = 1
+play 24000
+expect loudest < 0.0144
+expect differs
+play 216000
+expect loudest ~ 0.0144 0.00001
+play 1000
+expect same
+# Twice the tempo reads the line faster while it glides: a higher note, no click.
+swap fast
+play 24000
+expect loudest < 0.0264
+
+# The same edits on a `bpm` knob, as the rigs had it. Turned by hand:
+source k
+| process v() {
+|     bpm  = param.lin(60, 180) 120 |> smooth(200ms)
+|     echo = (sine(220Hz) * 0.5) |> delay(1s * (30 / bpm))
+|     out  = abs(echo - @1(echo))
+| }
+| v -> out
+start k
+knob v.bpm 90
+play 288000
+knob v.bpm 180
+play 24000
+expect loudest > 0.038
+# and typed over in the source, which jumps.
+edit typed k 180) 120 => 180) 90
+start k
+play 48000
+swap typed
+play 24000
+expect loudest > 0.4
+
+# A second edit while the first still glides goes on from there, and a swap
+# that fades carries the glide too.
+start a
+play 48000
+swap slow
+play 4800
+swap fast
+play 4800
+expect loudest < 0.0264
+swap a fade
+play 4800
+expect loudest < 0.0264
+
+# In the score, `bar` is the same time: a rate as `1 / bar`, a knob as itself.
+source score
+| tempo = 96bpm
+| process v() {
+|     k   = param.lin(0, 9)  0
+|     s   = param.lin(-1, 1) 0
+|     out = k + 0.0 * s
+| }
+| bar           -> v.k
+| sine(1 / bar) -> v.s
+| v             -> out
+start score
+play 0.25c
+expect last = 2.5
+expect knob v.s ~ 1 0.0001
+play 0.5c
+expect knob v.s ~ -1 0.0001

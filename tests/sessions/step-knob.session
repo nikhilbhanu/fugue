@@ -1,0 +1,49 @@
+# A `param.step` knob stands on whole numbers, whoever writes it.
+blocks 128 1 77
+source hand
+| process v() {
+|     mode = param.step(0, 3) 1
+|     out  = mode
+| }
+| v -> out
+start hand
+knob v.mode 1.4
+play 1
+expect last = 1
+expect knob v.mode = 1
+knob v.mode 1.6
+play 1
+expect last = 2
+expect knob v.mode = 2
+refuse-knob v.mode 3.2 outside declared range
+
+# A signal into it lands on the nearest step, on the sample it crosses over.
+source sweep
+| process v() {
+|     mode = param.step(0, 3) 1
+|     out  = mode
+| }
+| 1.5 + saw_naive(100Hz) -> v.mode
+| v                      -> out
+start sweep
+play 215
+expect last = 1
+play 100
+expect last = 2
+expect knob v.mode = 2
+
+# An edit that makes a knob a step knob brings its value to a step.
+source smooth
+| process v() {
+|     mode = param.lin(0, 3) 1
+|     out  = mode
+| }
+| v -> out
+edit stepped smooth param.lin => param.step
+start smooth
+knob v.mode 1.7
+play 100
+expect last ~ 1.7 0.0001
+swap stepped
+play 1
+expect last = 2

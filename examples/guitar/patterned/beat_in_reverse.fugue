@@ -1,0 +1,15 @@
+// Chosen beats come back backwards: where the row says so, you hear the last beat you played, from its end to its start.
+// Try: steady eighth notes. Every fourth bar turns round twice.
+tempo = 100bpm
+
+process turn(in: audio, gate) {
+    level = param.lin(0, 2) 1 |> smooth(150ms)
+
+    // Reading back at twice the pace of time plays the sound in reverse. The ramp restarts with each beat.
+    past = (in |> scan(1, bar / 2, phasor(4 / bar) * bar / 2))
+    open = gate |> smooth(10ms) |> smooth(10ms)
+    out  = (in * (1 - open) + past * open) * level
+}
+
+"<[~ ~ ~ 1] [~ ~ ~ 1] [~ ~ ~ 1] [~ 1 ~ 1]>" |> legato(9/10) -> turn
+live                                                        -> turn -> out

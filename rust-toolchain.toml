@@ -1,0 +1,5 @@
+[toolchain]
+channel = "1.101.0"
+components = ["rustc", "cargo", "rust-std"]
+# The boards the engine is built for (scripts/no-std.sh and scripts/board-size.sh), and the browser (host/web/build.sh).
+targets = ["thumbv7em-none-eabihf", "thumbv8m.main-none-eabihf", "wasm32-unknown-unknown"]

@@ -1,0 +1,52 @@
+// Seven detuned saws, a sub and a snappy filter: big trance arps, stabs and leads.
+
+process supersaw(note, gate, trig, vel) voices 8 {
+    cutoff  = param.log(200Hz, 9kHz) 1.4kHz |> smooth(20ms)
+    q       = param.lin(0.0, 0.92)   0.55   |> smooth(20ms)
+    detune  = param.lin(0.0, 0.6)    0.22   |> smooth(25ms)  // how far apart the seven saws are
+    vibrato = param.lin(0Hz, 80Hz)   8Hz    |> smooth(15ms)  // six times a second, this far
+    drive   = param.lin(1.0, 6.0)    2.4    |> smooth(30ms)
+    attack  = param.log(1ms, 2s)     2ms
+    release = param.log(20ms, 4s)    240ms
+    level   = param.lin(0.0, 0.37)   0.291  |> smooth(50ms)
+
+    vib = sine(6.0Hz) * vibrato
+    f0  = note + vib
+
+    // 7-saw detuned unison (symmetric spread)
+    u1    = saw(f0 * (1.0 - detune * 0.0220))
+    u2    = saw(f0 * (1.0 - detune * 0.0140))
+    u3    = saw(f0 * (1.0 - detune * 0.0060))
+    u4    = saw(f0)
+    u5    = saw(f0 * (1.0 + detune * 0.0060))
+    u6    = saw(f0 * (1.0 + detune * 0.0140))
+    u7    = saw(f0 * (1.0 + detune * 0.0220))
+    super = (u1 + u2 + u3 + u4 + u5 + u6 + u7) * 0.14
+
+    // sub + octave-up shimmer + square body
+    sub  = sine(f0 * 0.5) * 0.5
+    shim = saw(f0 * 2.0) * 0.12
+    body = square(f0) * 0.10
+    raw  = super + sub + shim + body
+
+    // the filter: up at once and down in 140 ms, on every strike
+    fenv = adsr(2ms, 140ms, 0.35, 180ms, gate, trig)
+    fc   = cutoff * (0.25 + 0.75 * fenv)
+
+    // two in series: a resonant ladder, then a band-pass above it for bite
+    f1     = raw |> ladder(fc, q)
+    f2     = f1 |> bpf(fc * 1.6, 0.7)
+    voiced = (f1 * 0.7 + f2 * 0.5) |> tanh(drive)
+
+    // `drive` and a low `q` add level: this takes it back, and is 1 at the defaults
+    even = pow(2.4 / drive, 0.2) * (1.0 + (q - 0.55) * 0.22)
+
+    // Each note holds the `vel` it was struck with. What still rang at the old one is let go over 8 ms.
+    // `level` is the fader over all of it.
+    dry = voiced * even * adsr(attack, 90ms, 0.45, release, gate, trig)
+    go  = adsr(0s, 8ms, 0, 8ms, 0, trig)
+    feedback rest = rest + (@1(dry) * (@1(vel) - vel) - rest) * (go >= 1)
+    out = (dry * vel + rest * go) * level
+}
+
+"<Cm9 Abmaj9 Ebmaj9 Fm11>" |> n("0 2 4 6 7 5 3 1") |> fast(2) |> octave(1) -> supersaw -> out

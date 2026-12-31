@@ -1,0 +1,26 @@
+// The theme: four voices of keys, a bass and a kick. It is the piece the others in this folder change, each in one thing.
+// To see what a change costs, read the load meter on each and take this one away.
+
+tempo = 96bpm
+
+process kick(gate, trig) {
+    fall = adsr(0s, 60ms, 0, 60ms, gate, trig)
+    out  = sine(48Hz + 130Hz * fall * fall) * adsr(1ms, 220ms, 0, 100ms, gate, trig) * 0.26
+}
+process bass(note, gate, trig) {
+    out = (tri(note) + saw(note) * 0.3 |> lpf(420Hz, 0.3))
+        * adsr(5ms, 200ms, 0.6, 90ms, gate, trig)
+        * 0.24
+}
+process keys(note, gate, trig) voices 4 {
+    env = adsr(8ms, 500ms, 0.4, 300ms, gate, trig)
+    out = (saw(note) |> lpf(500Hz + 1.8kHz * env, 0.4)) * env * 0.11
+}
+
+"1 ~ ~ 1 ~ ~ 1 ~"                                                              -> kick
+"<Dm7 Bbmaj7 Gm7 A7>" |> n("0 ~ 0 ~ 2 ~ 0 3") |> octave(-1)                    -> bass
+"[~ <Dm7 Bbmaj7 Gm7 A7>] <Dm7 Bbmaj7 Gm7 A7> ~ <Dm7 Bbmaj7 Gm7 A7>" |> voicing -> keys
+
+kick -> out
+bass -> out
+keys -> out

@@ -1,0 +1,156 @@
+# The step the page lights is the step that sounds, from the sample it does.
+# Each voice puts its wire out raw, so the audio itself moves on the step.
+# 107 bpm puts no step on a whole sample: one cycle is 107663.55 samples.
+source note
+| tempo = 107bpm
+| process v(note, gate) { out = note }
+| "a2 [c3 _ e3] ~ <g3 b3>" -> v
+| v                        -> out
+start note
+# c3's place is 26915.89: a2 is let go and c3 strikes on 26915.
+play 26915
+expect step v.note = a2
+expect last = 110
+play 1
+expect step v.note = c3
+expect last ~ 130.8128 0.0001
+play 1c
+expect onsets v.note
+play 0.95c
+expect onsets v.note
+to 2.3c
+expect step v.note = c3
+to 2.45c
+expect step v.note = e3
+to 2.6c
+expect step v.note = ~
+to 2.8c
+expect step v.note = g3
+to 3.8c
+expect step v.note = b3
+
+source gate
+| tempo = 107bpm
+| process v(gate) { out = gate }
+| "~ [1 ~] [1 ~ 1 ~] <1 0> ~" |> every(3, rev) |> degrade_by(0.2) -> v
+| v                                                               -> out
+start gate
+play 2.5c
+expect onsets v.gate
+
+source trig
+| tempo = 107bpm
+| process v(note, trig) { out = trig }
+| "a2 _ c3 e3"               -> v
+| "1 ~ 1 [1 1 1]" |> fast(3) -> v.trig
+| v                          -> out
+start trig
+play 1.04c
+expect onsets v.trig
+expect step v.trig = 1
+expect step v.note = a2
+to 1.1c
+expect step v.trig = ~
+
+source knob
+| tempo = 107bpm
+| process v() {
+|     cut = param.lin(0.0, 1.0) 0.5
+|     out = cut
+| }
+| "0.25 [0.5 ~ 0.125] <0.75 1> ~" -> v.cut
+| v                               -> out
+start knob
+play 2.5c
+expect onsets v.cut
+to 2.55c
+expect step v.cut = 0.75
+expect last = 0.75
+to 2.9c
+expect step v.cut = ~
+expect last = 0.75
+
+source mask
+| tempo = 107bpm
+| process v() { out = 0.5 }
+| holes = "<[1 0 0.5 0] [1 0]>"
+| v * holes -> out
+start mask
+play 100
+expect step v.out = 1
+play 1.3c
+expect onsets v.out
+to 1.4c
+expect step v.out = 1
+expect last = 0.5
+to 1.6c
+expect step v.out = 0
+expect last = 0
+to 2.6c
+expect step v.out = 0.5
+expect last = 0.25
+
+# The same into a port, on the host's input too; each has the port's address.
+source port
+| tempo = 107bpm
+| process v() { out = 0.5 }
+| process fx(in: audio) { out = in }
+| process mic(in: audio) { out = in }
+| holes = "<[1 0 0.5 0] [1 0]>"
+| v * 0.5 * holes |> pan(-1) -> bus
+| process bus(in: (audio, audio)) { out = in[0] + in[1] }
+| bus          -> fx  -> out
+| live * "0 1" -> mic -> out
+start port
+play 100
+expect step bus.in = 1
+expect step mic.in = 0
+play 1.3c
+expect onsets bus.in
+to 1.4c
+expect step bus.in = 1
+expect last = 0.25
+to 1.6c
+expect step bus.in = 0
+expect step mic.in = 1
+expect last = 0
+to 2.6c
+expect step bus.in = 0.5
+expect last = 0.125
+
+# A signal has no steps: the whole expression is lit.
+source signal
+| process v() {
+|     cut = param.lin(0.0, 1.0) 0.5
+|     out = cut
+| }
+| lfo = sine(3Hz)
+| 0.5 + lfo * 0.25 -> v.cut
+| v                -> out
+start signal
+play 4000
+expect step v.cut = 0.5 + lfo * 0.25
+expect last ~ 0.75 0.0001
+expect knob v.cut ~ 0.75 0.0001
+# Where the sine falls fastest: 0.0001 a sample, so a knob read once in 32 shows.
+to 8016
+expect last ~ 0.4985 0.0002
+
+# So is one into a voice's `note`, which is no knob.
+source bend
+| process v(note) { out = note }
+| 300Hz + sine(3Hz) * 20Hz -> v.note
+| v                        -> out
+start bend
+play 4000
+expect step v.note = 300Hz + sine(3Hz) * 20Hz
+expect last ~ 320 0.1
+
+# After a swap the steps are those of the new text, in the same place.
+edit wrong note g3 => f3
+start note
+play 2.8c
+expect step v.note = g3
+swap wrong
+play 1
+expect step v.note = f3

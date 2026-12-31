@@ -1,0 +1,29 @@
+[package]
+name = "fugue-validate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Validation harness for fugue patches: standard test signals, SNR comparison, Faust reference oracle via faust2sndfile."
+keywords = ["audio", "dsp", "validation", "faust", "oracle"]
+categories = ["multimedia::audio", "development-tools::testing"]
+readme = "../../README.md"
+
+[dependencies]
+fugue-compiler = { workspace = true, features = ["std"] }
+fugue-module = { workspace = true, features = ["std"] }
+fugue-tonal = { workspace = true, features = ["std"] }
+hound = "3.5"
+
+[dev-dependencies]
+fugue-kernel = { workspace = true, features = ["std"] }
+fugue-eval = { workspace = true, features = ["std"] }
+fugue-stdlib = { workspace = true, features = ["std"] }
+
+# Doc generator. Walks the compiler's own tables (the single source of truth)
+# and rewrites the generated regions of the project docs in place. See
+# src/bin/fugue-docgen/main.rs for the marker syntax.
+[[bin]]
+name = "fugue-docgen"
+path = "src/bin/fugue-docgen/main.rs"

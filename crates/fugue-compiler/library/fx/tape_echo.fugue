@@ -1,0 +1,16 @@
+// An echo with the pitch wobble of a worn tape, short slap to long dub throw.
+
+process tape_echo(in: audio) {
+    time    = param.lin(40ms, 500ms) 320ms |> smooth(200ms)
+    repeats = param.lin(0.0, 0.82)   0.45  |> smooth(100ms)
+    wobble  = param.lin(0ms, 25ms)   2ms   |> smooth(10ms)  // how far the tape drifts
+    rate    = param.log(0.05Hz, 4Hz) 0.6Hz |> smooth(20ms)  // and how often
+    mix     = param.lin(0.0, 1.0)    0.4   |> smooth(200ms)
+    level   = param.lin(0.0, 2.0)    1.0   |> smooth(100ms)
+
+    drift = in |> delay(time + wobble * sine(rate))
+    tail  = delay_fb(drift, time, repeats)
+    out   = (in * (1.0 - mix) + tail * mix) * level
+}
+
+live -> tape_echo -> out

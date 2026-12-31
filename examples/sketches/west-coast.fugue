@@ -1,0 +1,23 @@
+// West coast (Buchla): the overtones come from folding. A sine is folded back on itself, harder as it is
+// struck, and a slow light-bulb gate lets it out: bright when loud, dark as it dies.
+
+tempo = 96bpm
+
+// the folding is worked out at eight points of each sample
+fold(x) = x |> up |> sin |> down |> dc_block
+
+process bongo(note, trig) voices 2 {
+    folds = param.lin(0.2, 6) 2 |> smooth(20ms)
+    lamp  = adsr(0s, 380ms, 0, 380ms, 0, trig) |> smooth(2ms)
+    fm    = sine(note * 0.5) * note * 0.4
+    wave  = fold(sine(note + fm) * (1 + folds * lamp) * 1.5708)
+    // a low-pass gate: one control opens both the level and the brightness
+    out   = (wave |> lpf(80Hz + 7kHz * lamp * lamp, 0.2)) * lamp * 0.27
+}
+process echo = fx.echo { repeats = 0.45; wet = 0.4 }
+process room = fx.room
+
+"[d2 ~ d3 ~] [a2 d2 ~ c3] [~ d3 f2 ~] [d2 ~ g3? a2]" |> every(4, iter(4)) -> bongo
+2.6 + sine(0.07Hz) * 2.2                                                  -> bongo.folds
+bongo                                                                     -> echo -> out
+bongo                                                                     -> room -> out

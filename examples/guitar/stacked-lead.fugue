@@ -1,0 +1,15 @@
+// stacked-lead.fugue: a transparent drive pushing an overdrive into a clean combo, for a lead.
+//
+// The first pedal is loud and clips little, so the second one still clips when you play softly and
+// as a note dies away. `push.level` is how hard it is pushed; `lead.tone` takes the edge off.
+// Plug a guitar in (`fugue-play --input`): with nothing plugged in it is silent.
+
+tempo = 96bpm
+
+process push = pedal.clean_blend { drive = 0.4; tone = 0.55; level = 0.3 }
+process lead = pedal.mid_drive { drive = 0.55; tone = 0.5; level = 0.6 }
+process combo = amp.clean_us { volume = 0.5; treble = 0.5; bass = 0.4; level = 0.8 }
+process box = cab.open_112
+process echo = fx.echo { level = 0.25 }
+
+live -> push -> lead -> combo -> box -> echo -> out

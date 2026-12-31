@@ -1,0 +1,127 @@
+# A process made from another (docs/SPEC.md, sections 6 and 7) is a process like any
+# other in a playing file: its own name, so its own sound to keep.
+
+# `a` and its copy each have an echo that rings, struck once and at different times.
+source two
+| process a(note, trig) {
+|     k   = param.lin(0, 1) 0.6
+|     feedback y = karplus(note, 0.99, trig) + (y |> delay(173ms)) * k
+|     out = y * 0.2
+| }
+| process b = a { k = 0.8 }
+| "<c3 ~>"     -> a
+| "<~ g3> ~"   -> b
+| a            -> out
+| b |> pan(-1) -> out
+
+# The copy's braces: every node carries, the copy's knob goes where it is written, and
+# the original's stays.
+edit turned two k = 0.8 => k = 0.3
+start two
+twin two
+play 120000
+swap turned
+expect structural = 1
+expect playhead = 120000
+play 48000
+expect knob b.k ~ 0.3 0.0001
+expect knob a.k ~ 0.6 0.0001
+expect loudest > 0.02
+expect differs
+# Written another way and at the same value, nothing is heard of it.
+edit named two { k = 0.8 } => { k = 2 * half }
+| half = 0.4
+start two
+twin two
+play 120000
+swap named
+expect structural = 1
+play 48000
+expect loudest > 0.02
+expect same
+
+# A stage at the end of the original goes into both, and both strings ring on through it.
+edit behind two y * 0.2 => y * 0.2 |> tremolo(3Hz, 0.0)
+start two
+twin two
+play 120000
+swap behind
+expect structural = 0
+play 48000
+expect loudest > 0.02
+expect same
+
+# Another start for the original's knob: it goes there, and so does the copy's if its
+# braces say nothing of it. One turned by hand stays.
+source plain
+| process a(gate) {
+|     k   = param.lin(0, 1) 0.6
+|     g   = param.lin(0, 1) 0.5
+|     out = sine(220Hz) * ar(1ms, 1s, gate) * k * g
+| }
+| process b = a { k = 0.8 }
+| process c = b
+| "1" -> a -> out
+| "1" -> b -> out
+| "1" -> c -> out
+edit start plain k   = param.lin(0, 1) 0.6 => k   = param.lin(0, 1) 0.1
+edit other plain g   = param.lin(0, 1) 0.5 => g   = param.lin(0, 1) 0.2
+start plain
+knob c.k 0.9
+play 1000
+swap start
+expect structural = 1
+play 100
+expect knob a.k ~ 0.1 0.0001
+expect knob b.k ~ 0.8 0.0001
+expect knob c.k ~ 0.9 0.0001
+swap plain
+swap other
+play 100
+expect knob a.g ~ 0.2 0.0001
+expect knob b.g ~ 0.2 0.0001
+expect knob c.g ~ 0.2 0.0001
+
+# The copy written out by hand, to be changed further, is the same process still.
+edit by-hand two process b = a { k = 0.8 } => process b(note, trig) { k = param.lin(0, 1) 0.8; feedback y = karplus(note, 0.99, trig) + (y |> delay(173ms)) * k; out = y * 0.2 }
+start two
+twin two
+play 120000
+swap by-hand
+expect structural = 1
+play 48000
+expect loudest > 0.02
+expect same
+
+# A copy more, unheard, and gone again: the two ring on.
+edit three two process b => process b
+| process d = b
+| "c4*8" -> d
+start two
+twin two
+play 120000
+swap three
+expect structural = 0
+play 24000
+expect loudest > 0.02
+expect same
+swap two
+play 24000
+expect loudest > 0.02
+expect same
+
+# An original taken from another item of the library: the copy is another item too.
+source kicks
+| process low = drums.kick { freq = 45Hz }
+| process k = low { level = 0.2 }
+| "1 ~ 1 1" -> k
+| k         -> out
+edit snares kicks drums.kick { freq = 45Hz } => drums.snare
+start kicks
+knob k.level 0.32
+knob k.drive 5
+play 26001
+expect loudest > 0.1
+swap snares
+play 100
+expect knob k.level ~ 0.2 0.0001

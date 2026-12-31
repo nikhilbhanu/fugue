@@ -1,0 +1,81 @@
+// A kick drum, from a dry thud to a long electronic boom: a sine that falls in two steps, and a beater.
+//
+// `freq` is where the pitch lands: `punch` starts it high for an instant, `bend` (1 is an octave)
+// for as long as `sweep`. `body` adds the drum's upper tones. It rings for `decay`, up for longer
+// with `hold`, and `snap` is how far the strike stands over that. `tick` is the beater, felt to
+// wood; `air` the noise round the drum, both at `color`.
+//
+// As it starts it is short and hard, with a snap at the top. Other kicks: the first two and the
+// last two are set by hand, the others found by fitting the knobs to recordings (listed in
+// fugue's NOTICE.md):
+//
+//   drums.kick { freq = 48Hz; bend = 0; punch = 0.1; body = 0.35; decay = 130ms; snap = 0.94; tick = 1; color = 1.6kHz; air = 0; drive = 5; level = 0.14 }  // a round analog kick, low and driven
+//   drums.kick { freq = 43Hz; bend = 4; sweep = 100ms; punch = 0.1; body = 0; decay = 170ms; snap = 0; hold = 0.2; tick = 0; air = 0; tone = 0.25; drive = 1; level = 0.14 }  // a clean, deep one that drops two octaves
+//   drums.kick { freq = 69Hz; bend = 0.1; sweep = 120ms; punch = 0.17; body = 0.16; decay = 770ms; level = 0.32 }  // a marching drum from the front
+//   drums.kick { freq = 37Hz; bend = 0.53; sweep = 140ms; punch = 0.98; body = 0.07; decay = 310ms; snap = 0.92; hold = 0.09; tick = 0; color = 3.4kHz; air = 0.85; tone = 0; level = 0.32 }  // a damped rock kick, tight and dry
+//   drums.kick { freq = 50Hz; bend = 0.03; sweep = 330ms; punch = 0.35; body = 0.13; decay = 110ms; snap = 0; hold = 0.33; tick = 0; color = 910Hz; air = 0.45; tone = 0; drive = 0.6; level = 0.22 }  // the same, struck softly
+//   drums.kick { freq = 75Hz; bend = 0.73; sweep = 160ms; punch = 0; body = 0.55; decay = 810ms; snap = 0.91; hold = 0.86; tick = 1; color = 300Hz; air = 0.95; drive = 2; level = 0.093 }  // undamped and loud, in a room
+//   drums.kick { freq = 87Hz; bend = 0.62; sweep = 37ms; punch = 0.16; body = 0.1; decay = 770ms; snap = 0.78; hold = 0; tick = 0.52; color = 1.9kHz; air = 1; tone = 0.01; level = 0.31 }  // a jazz kick that rings
+//   drums.kick { freq = 94Hz; bend = 0.46; sweep = 500ms; punch = 0.51; body = 0.33; decay = 220ms; snap = 0.39; hold = 0.05; tick = 0.99; color = 1.4kHz; air = 0.21; tone = 0.72; level = 0.29 }  // a wooden box
+//   drums.kick { freq = 46Hz; bend = 0.12; sweep = 120ms; punch = 0.35; body = 0; decay = 1.8s; snap = 0; hold = 0.3; tick = 0.15; color = 2.5kHz; air = 0; tone = 0.55; drive = 1; level = 0.089 }  // a long electronic boom
+//   drums.kick { freq = 50Hz; bend = 1; sweep = 110ms; punch = 0.5; body = 0; decay = 420ms; snap = 0.15; hold = 0.4; tick = 0.5; color = 4kHz; air = 0.1; tone = 0.8; drive = 2.5; level = 0.074 }  // a hard electronic kick
+
+process kick(trig, vel) {
+    freq  = param.log(25Hz, 200Hz)  77Hz
+    bend  = param.lin(0, 4)         0.47
+    sweep = param.log(20ms, 500ms)  24ms
+    punch = param.lin(0, 1)         1     |> smooth(50ms)
+    body  = param.lin(0, 1)         0.53  |> smooth(50ms)
+    decay = param.log(30ms, 5s)     566ms
+    snap  = param.lin(0, 1)         0.98  |> smooth(100ms)
+    hold  = param.lin(0, 1)         0.91  |> smooth(10ms)
+    tick  = param.lin(0, 1)         0.32  |> smooth(10ms)
+    color = param.log(300Hz, 10kHz) 420Hz |> smooth(30ms)
+    air   = param.lin(0, 1)         0.19  |> smooth(50ms)
+    tone  = param.lin(0, 1)         1     |> smooth(30ms)
+    drive = param.lin(0.5, 8)       0.5   |> smooth(30ms)
+    level = param.lin(0, 0.32)      0.28  |> smooth(50ms)
+
+    // Seconds since the strike, off an envelope that takes four to fall to a hundredth. The strike
+    // also takes `freq`, `sweep` and `bend` as they stand: turning them bends no drum that rings.
+    clock = adsr(0s, 4s, 0, 4s, 0, trig)
+    since = -ln(max(clock, 0.0001)) * 0.8686
+    feedback at = at + ((freq / 1Hz, sweep / 1s, bend) - at) * (clock >= 1)
+
+    // The turns of three tones of the drum's head: `punch` starts them high for 15 ms, `bend` for
+    // as long as `sweep`.
+    slow  = at[2] * (1 - adsr(0s, at[1] * 1s, 0, at[1] * 1s, 0, trig)) * at[1] / 4.6052
+    fast  = punch * (1 - adsr(0s, 15ms, 0, 15ms, 0, trig)) * 0.026
+    mode  = [1.0, 1.75, 2.65]
+    turns = par(i, 3, (since + slow + fast) * at[0] * mode[i])
+    tones = sin(6.283185 * (turns - floor(turns)))
+
+    fall  = adsr(0s, decay, 0, decay, 0, trig)
+    ring  = min(1, max(0, fall - 0.0001) * pow(10, hold))
+    knock = adsr(0s, decay * 0.3, 0, decay * 0.3, 0, trig)
+    // `snap` puts a knock of a third of `decay` over the ring, `hold` keeps the ring up before it
+    // falls. With `tick` down the beater is felt and takes some 5 ms to arrive.
+    skin  = (tones[0] + (tones[1] + tones[2]) * body)
+        * lerp(ring, knock, snap)
+        * (1 - adsr(0s, 12ms, 0, 12ms, 0, trig) * (1 - tick))
+
+    // A strike on a ringing drum starts the tones again: where they stood is let go over 8 ms.
+    go = adsr(0s, 8ms, 0, 8ms, 0, trig)
+    feedback {
+        let was = left + (whole - left) * (clock >= 1)
+        left    = was
+        whole   = skin + was * go
+    }
+
+    hiss  = noise(48611)
+    click = hiss * (adsr(0s, 3ms, 0, 3ms, 0, trig) * tick * 2 + fall * air * air * 3)
+        |> bpf(color, 0.5)
+
+    // A strike holds its own `vel`, so a drum that rings keeps it under the next one. What still rang
+    // at the old one is let go over 8 ms. `level` is the fader over all of it.
+    dry = tanh(whole, drive) + click |> lpf(200Hz * pow(100, tone), 0.7)
+    feedback rest = rest + (@1(dry) * (@1(vel) - vel) - rest) * (go >= 1)
+    out = (dry * vel + rest * go) * level * 2
+}
+
+"1 ~ ~ ~ 1 ~ ~ 1" -> kick -> out

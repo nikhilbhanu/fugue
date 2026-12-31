@@ -1,0 +1,32 @@
+// Tritave: music with no octave. Thirteen equal steps to a twelfth (3:1), and chords of 3:5:7
+// (Bohlen-Pierce), on a reed whose odd harmonics fit it. The quotes count steps from 1, and
+// each instrument turns a step into a pitch, so any tuning is one line.
+
+tempo = 72bpm
+
+process reed(note, gate) {
+    hz     = 220Hz * pow(3, (note / 1Hz - 1) / 13)
+    breath = ar(40ms, 90ms, gate) * (0.62 + 0.02 * sine(4.6Hz) + 0.006 * noise(5))
+    // a clarinet: a tube half a wave long, closed by a reed that shuts as the pressure drops
+    feedback {
+        let back = -0.95 * (bore |> onepole_lp(0.35))
+        let gap  = back - breath
+        bore     = breath + gap * clamp(0.7 - 0.3 * gap, -1, 1) |> delay(0.5 / hz - 0.00003s)
+    }
+    out = (bore |> dc_block()) * 0.16
+}
+process organ(note) {
+    root = 220Hz * pow(3, (note / 1Hz - 1) / 13) / 3
+    hz   = (root |> smooth(60ms)) * [1, 1.66039, 2.32818]  // 6 and 10 steps up: 3:5:7
+    out  = sum(square(hz) |> lpf(900Hz, 0.3)) * 0.027
+}
+process hall = fx.hall { level = 0.4 }
+
+"<[1 _ 4 5] [7 _ _ 11] [10 8 7 _] [5 4 1 ~]>" -> reed
+"<14 17 11 14>"                               -> organ.note
+
+reed  -> out
+organ -> out
+reed  -> hall
+organ -> hall
+hall  -> out

@@ -1,0 +1,90 @@
+# A process that nothing hears is not played (docs/SPEC.md, section 6). An edit that
+# sends it somewhere starts it, and one that takes a send out does not stop it.
+
+# `a` counts its samples, times the knob a pattern steps and the one a hand turns.
+source two
+| process a {
+|     k   = param.lin(0, 1) 1
+|     h   = param.lin(0, 1) 1
+|     feedback n = n + 1
+|     out = n * k * h * 0.0009765625
+| }
+| process b { out = sine(220Hz) * 0.0 }
+| "<0.25 0.5>" -> a.k
+|
+| b -> out
+edit sent two b -> out => b -> out
+| a -> out
+edit through two b -> out => b -> out
+| process fx(in: audio) { out = in }
+| a -> fx -> out
+start two
+knob a.h 0.5
+play 5000
+expect heard = 1
+expect loudest = 0
+expect peak a = 0
+# Sent, it begins; the knob a hand turned stands, and so does the step that began before it.
+swap sent
+expect structural = 1
+play 1024
+expect knob a.h = 0.5
+expect knob a.k = 0.25
+expect last = 0.125
+# Its send taken out, it goes on; put back, it is where it has got to.
+swap two
+play 1024
+expect loudest = 0
+swap sent
+play 1024
+expect last = 0.375
+# So it does through edits of its road, and out of the mix twice over.
+swap two
+play 512
+swap two
+play 512
+swap through
+play 1024
+expect last = 0.625
+# A new start is a new start.
+start two
+play 5000
+swap through
+play 1024
+expect last = 0.25
+
+# A note struck while its process is not played is not heard; the next one is.
+source notes
+| process w(gate) voices 3 { out = gate * 0.5 }
+| "1 1 1 1" -> w
+edit heard notes "1 1 1 1" -> w => "1 1 1 1" -> w -> out
+start notes
+play 1000
+swap heard
+play 22999
+expect loudest = 0
+play 1
+expect loudest = 0
+play 1
+expect last = 0.5
+
+# What is heard rings on while another starts and stops.
+source keys
+| process v(note, gate) {
+|     out = ((saw(note) |> lpf(2kHz, 0.7)) * ar(5ms, 300ms, gate) * 0.3) |> delay_fb(173ms, 0.5)
+| }
+| process w(gate) voices 3 { out = gate * 0.0 }
+| "c3 [~ e3] g3 ~" -> v -> out
+| "1 1 1 1"        -> w
+edit both keys "1 1 1 1"        -> w => "1 1 1 1"        -> w -> out
+start keys
+twin keys
+play 30001
+swap both
+play 40000
+expect loudest > 0.05
+expect same
+swap keys
+play 40000
+expect loudest > 0.05
+expect same

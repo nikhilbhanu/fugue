@@ -1,0 +1,81 @@
+# A knob turned by hand keeps its place across an edit, until the edit changes
+# that knob's own default: then the source is the newer word.
+source a
+| process v() {
+|     k   = param.lin(0.0, 100.0) 25
+|     out = k
+| }
+| v -> out
+edit same a out = k => out = k * 1.0
+edit neu a 100.0) 25 => 100.0) 60
+edit narrow a 100.0) 25 => 40.0) 25
+start a
+knob v.k 90
+play 100
+swap same
+play 100
+expect knob v.k = 90
+swap neu
+play 100
+expect knob v.k = 60
+# A value the new range leaves out is the default again.
+start a
+knob v.k 90
+play 100
+swap narrow
+play 1
+expect knob v.k = 25
+# The page's drag writes the literal and the engine, to the literal's
+# decimals; a number typed over it afterwards is heard.
+edit drag a 100.0) 25 => 100.0) 41
+edit typed a 100.0) 25 => 100.0) 60
+start a
+knob v.k 41.37
+play 100
+swap drag
+play 1
+expect knob v.k = 41
+swap typed
+play 1
+expect knob v.k = 60
+# Dragged and typed back with no swap between: the default never changed, so
+# the page sets the knob before it sends the edit (static/knobs.js).
+start a
+knob v.k 41
+knob v.k 25
+swap same
+play 1
+expect knob v.k = 25
+# The same on a swap that fades, and on every note of a poly voice.
+source poly
+| process v(note, gate) voices 3 {
+|     k   = param.lin(0.0, 1.0) 0.25 |> smooth(20ms)
+|     out = k * ar(1ms, 1ms, gate) + sine(note) * 0.0
+| }
+| "<Cm>" |> voicing -> v
+| v                 -> out
+edit more poly -> v => -> v
+| process x() { out = 0.0 }
+| x -> out
+start poly
+knob v.k 0.5
+play 9600
+swap more fade
+expect structural = 0
+play 1
+expect knob v.k = 0.5
+play 4800
+expect last ~ 1.5 0.001
+# A knob whose route goes is at its default, not where the route left it.
+source r
+| process v() {
+|     k   = param.lin(0.0, 100.0) 25
+|     out = k
+| }
+| "50 70" -> v.k
+| v       -> out
+start r
+play 100
+swap a
+play 1
+expect knob v.k = 25

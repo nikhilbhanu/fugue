@@ -1,0 +1,44 @@
+[package]
+name = "fugue-eval"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The fugue engine: builds a compiled Module into a multi-voice interpreter and renders audio, natively and in the browser."
+keywords = ["audio", "dsp", "interpreter", "fugue", "ir"]
+categories = ["multimedia::audio"]
+readme = "../../README.md"
+
+[features]
+default = ["std", "hot-swap"]
+# Without it the crate is `no_std` with `alloc`.
+std = ["fugue-kernel/std", "fugue-module/std", "fugue-pattern/std", "fugue-tonal/std", "fugue-stdlib/std"]
+# An engine can take over the sound of the one before it, which costs a copy
+# of each graph and the code that moves the state.
+hot-swap = []
+
+[dependencies]
+fugue-kernel.workspace = true
+fugue-module.workspace = true
+fugue-pattern.workspace = true
+fugue-tonal.workspace = true
+fugue-stdlib.workspace = true
+fugue-midi.workspace = true
+# The tap's manifest and events are read as JSON by the browser.
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+
+[dev-dependencies]
+# The front end compiles the test sources; the engine itself reads only `fugue-module`.
+# By path alone, with no version: the compiler's tests use this crate in turn, and a
+# registry cannot take two packages that each wait for the other.
+fugue-compiler = { path = "../fugue-compiler", default-features = false }
+criterion.workspace = true
+
+[[bench]]
+name = "engine_block"
+harness = false
+
+[[bench]]
+name = "matrix_fdn"
+harness = false

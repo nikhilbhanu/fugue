@@ -1,0 +1,50 @@
+// Six tuned strings that ring along with anything you play: A minor 9 for a bar, then F major 9.
+
+tempo = 90bpm
+
+LR = [[1.0, 0.0, 0.7, 0.3, 0.5, 0.5],
+      [0.0, 1.0, 0.3, 0.7, 0.5, 0.5]]
+
+// Play single notes, harmonics or muted scratches and they answer. A chord lasts a bar at the `tempo`.
+// Knobs: `ring` (how long they sustain), `damp` (brightness), `wet`/`dry`, `volume`, `level`.
+process chord_strings(in: audio) {
+    trim   = param.lin(0.0, 4.0) 1.0 |> smooth(100ms)
+    raw    = (in |> hpf(70Hz, 0.7)) * trim
+    // ── amp: a clean amp-and-speaker sketch, so the effect is fed an amp and not a bare pickup ──
+    volume = param.lin(0.5, 10.0) 2.0 |> smooth(100ms)
+    pre    = ((raw * volume * 2.0) |> tape_sat(0.8, 0.3)) |> hpf(100Hz, 0.5)
+    boost  = pre |> peak(480Hz, -6dB, 0.6) |> peak(3kHz, 4dB, 0.7)
+    power  = (boost * 1.2) |> tanh(1.3)
+    x      = (power
+              |> peak(90Hz, 5dB, 2.0)
+              |> hpf(87Hz, 0.5)
+              |> peak(1506Hz, -6.6dB, 4.0)
+              |> peak(2279Hz, 7.2dB, 4.0)
+              |> peak(4680Hz, 8.3dB, 1.92)
+              |> lpf(3517Hz, 1.31)
+              |> lpf(6052Hz, 0.5)) * 0.5
+    // two bars: bar A = A minor 9 (A2 E3 G3 B3 C4 E4), bar B = F major 9 (F2 C3 E3 G3 A3 C4)
+    two    = phasor(0.5 / bar)
+    b      = (two >= 0.5) |> smooth(15ms)                 // 15 ms crossfade of tuning at the change
+    fa     = (110.0, 164.81, 196.0, 246.94, 261.63, 329.63)
+    fb     = (87.31, 130.81, 164.81, 196.0, 220.0, 261.63)
+    f      = lerp(fa, fb, b)
+    ring   = param.lin(0.9, 0.998)  0.99 |> smooth(20ms)  // loop gain: T60 = 6.9 * period / (1 - ring)
+    damp   = param.log(1kHz, 12kHz) 5kHz |> smooth(20ms)
+    // excite with the guitar, brightened and compressed so soft notes still ring the strings
+    bright = x |> hpf(300Hz, 0.7)
+    exc    = bright * comp_gain(bright, -30dB, 4.0, 0.5ms, 0.5ms)
+    // a feedback comb per lane. The loop adds one sample and the low-pass adds 1/(q*2*pi*damp) s of delay at low frequency; both are subtracted so the strings stay in tune
+    feedback r = ((exc * 0.15 + r * ring)
+                  |> delay(1s / f - 1s / (sr / 1Hz) - 1s / (3.14159265 * damp / 1Hz)))
+        |> lpf(damp, 0.5)
+    wide   = (r |> dc_block()) |> mix(LR)
+    wet    = param.lin(0.0, 2.0) 0.8 |> smooth(150ms)
+    dry    = param.lin(0.0, 1.0) 0.7 |> smooth(30ms)
+    // the sum is rounded off below full scale, then `level` sets the output
+    level  = param.lin(0.0, 1.0) 0.401 |> smooth(150ms)
+    out    = ((((x * dry + wide[0] * wet) * 1.3) |> tanh(1.0)) * level,
+              (((x * dry + wide[1] * wet) * 1.3) |> tanh(1.0)) * level)
+}
+
+live -> chord_strings -> out

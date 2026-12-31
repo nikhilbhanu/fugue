@@ -1,0 +1,52 @@
+// A nested list: `chords` is four chords of five notes, one row each, and one knob, `at`, picks the row.
+// Listen for: a choir whose singers each slide to their own next note, not a chord that stops and
+//   another that starts; and a harp that reads the same rows, so it is never outside the harmony.
+// Change by hand: a number in `chords` (the last `17` as `19`), and choir, harp and bass agree on it.
+//   Or the order of the rows, `"<0 1 2 3>"`.
+// Listen for 50 seconds.
+
+tempo = 72bpm
+
+// semitones above A, low to high: above the bass no singer has to move more than three
+chords     = [[0, 7, 12, 15, 19],
+              [-4, 8, 12, 15, 19],
+              [-7, 5, 12, 14, 20],
+              [-2, 5, 10, 14, 17]]
+harp_order = [1, 2, 4, 3, 2, 4, 3, 1]
+rows       = "<0 1 2 3>"
+place      = [0, -0.7, 0.7, -0.35, 0.35]
+
+process choir() -> (audio, audio) {
+    at     = param.step(0, 3) 0
+    row    = chords[at] |> smooth(140ms)
+    drift  = 1 + par(i, 5, sine(4.6Hz + i * 0.23Hz)) * 0.004
+    cords  = saw(220Hz * pow(2, row / 12) * drift)
+    mouth  = cords |> lpf(700Hz + 350Hz * sine(0.09Hz), 0.5)
+    voices = mouth * [1, 0.8, 0.8, 0.7, 0.6]
+    out    = sum(par(i, 5, voices[i] |> pan(place[i]))) * 0.07
+}
+process bass() {
+    at  = param.step(0, 3) 0
+    low = chords[at][0] |> smooth(60ms)
+    out = tri(55Hz * pow(2, low / 12)) * 0.14
+}
+process harp(trig) {
+    at   = param.step(0, 3) 0
+    feedback n = n + trig
+    semi = chords[at][harp_order[n - 1]]
+    out  = (karplus(440Hz * pow(2, latch(semi, trig) / 12), 0.997, @2(trig)) |> lpf(4kHz, 0.4))
+        * 0.63
+}
+process hall = fx.hall { tail = 0.9; level = 0.4 }
+
+"[1 1 1 1]*2" |> degrade_by(0.12) -> harp
+rows                              -> choir.at
+rows                              -> bass.at
+rows                              -> harp.at
+
+choir             -> out
+bass              -> out
+harp  |> pan(0.3) -> out
+choir * 0.6       -> hall
+harp  * 0.8       -> hall
+hall              -> out

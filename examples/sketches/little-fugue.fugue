@@ -1,0 +1,38 @@
+// Little fugue: three voices, with subject, countersubject and answer as names.
+// The answer is the subject a fifth up, by rule, and all six voices are made from one.
+// `<…>` holds notes and not names, so one voice cannot play "the subject, then the countersubject":
+// each voice is a process for each thing it plays, and masks say when.
+
+tempo = 84bpm
+
+subject = "<[0 _ 4 _ 2 1 0 -1] [1 _ 2 3 4 _ 2 _]>"
+counter = "<[4 3 2 4 3 _ 1 _] [2 1 0 2 1 _ -1 _]>"
+free    = "<[2 _ 4 _ 6 5 4 2] [3 _ 2 _ 1 _ 0 _]>"
+
+tonic(p) = p |> scale("c4:harmonicminor")
+answer(p) = p |> scale("g4:harmonicminor")  // the subject a fifth up: what makes it a fugue
+
+process voice1(note, gate, trig) {
+    bright = param.log(500Hz, 6kHz) 2.4kHz |> smooth(10ms)
+    out    = (saw(note) |> lpf(bright, 0.3)) * adsr(3ms, 500ms, 0.3, 90ms, gate, trig) * 0.27
+}
+process alto = voice1
+process alto2 = voice1
+process alto3 = voice1
+process soprano = voice1 { bright = 3kHz }
+process sop2 = voice1 { bright = 3kHz }
+process bass = voice1 { bright = 1.4kHz }
+
+subject |> tonic               -> alto
+subject |> answer              -> soprano
+subject |> tonic |> octave(-2) -> bass
+counter |> tonic               -> alto2
+counter |> answer              -> sop2
+free    |> tonic               -> alto3
+
+alto    * "<1 1 0 0 0 0>" |> pan(-0.4) -> out
+alto2   * "<0 0 1 1 0 0>" |> pan(-0.4) -> out
+alto3   * "<0 0 0 0 1 1>" |> pan(-0.4) -> out
+soprano * "<0 0 1 1 0 0>" |> pan(0.4)  -> out
+sop2    * "<0 0 0 0 1 1>" |> pan(0.4)  -> out
+bass    * "<0 0 0 0 1 1>"              -> out

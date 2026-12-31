@@ -1,0 +1,43 @@
+// `legato(x)`: how long each note is held, as a part of its step. One arpeggio, one instrument; two bars at a
+//   quarter of the step, then two bars at two and a half steps.
+// Listen for: dry points that leave air for the bass, then the same notes running into each other until they are
+//   a chord. The notes and their times do not change. The bass does the reverse.
+// Change by hand: `legato(5/2)` to `legato(1)`, and the long bars go back to plain notes.
+// Listen for 45 seconds.
+
+tempo = 92bpm
+
+// two bars of music in one cycle, slowed to fit, so that `every(2, …)` changes two bars at a time
+line = "[<c4 a3> e4 g4 b4] [d5 b4 g4 e4] [<f3 g3> c4 e4 a4] [<c5 b4> a4 e4 d4]"
+
+process strings(note, gate, trig) voices 12 {
+    env  = adsr(12ms, 300ms, 0.75, 260ms, gate, trig)
+    body = saw(note) + saw(note * 1.005)
+    wide = (body, saw(note * 1) + body * 0.5) |> lpf(500Hz + 2.2kHz * env, 0.3)
+    out  = wide * env * 0.09
+}
+process bass(note, gate, trig) {
+    out = (tri(note) + saw(note) * 0.25 |> lpf(400Hz, 0.3))
+        * adsr(6ms, 300ms, 0.7, 120ms, gate, trig)
+        * 0.2
+}
+process kick = drums.kick { decay = 230ms; level = 0.3 }
+process rim = drums.snare { wires = 0.1; freq = 330Hz; decay = 80ms; ring = 90ms; level = 0.23 }
+process hall = fx.hall { level = 0.35 }
+
+line |> legato(5/2) |> every(2, legato(1/10)) |> slow(2) -> strings
+"[<c2 a1> _ _ ~ _ c2 _ _] [f1 _ _ ~ g1 _ _ _]"
+    |> legato(1/4)
+    |> every(2, legato(4))
+    |> slow(2)
+-> bass
+"1 ~ ~ 1 ~ ~ ~ ~" -> kick
+"~ ~ ~ ~ 1 ~ ~ ~" -> rim
+
+strings       -> out
+strings * 0.5 -> hall
+bass          -> out
+kick          -> out
+rim           -> out
+rim     * 0.5 -> hall
+hall          -> out

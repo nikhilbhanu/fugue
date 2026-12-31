@@ -1,0 +1,19 @@
+// A mid-hump overdrive: the clean note, plus its middle clipped soft.
+//
+// The low strings stay under 720 Hz and out of the clipper, so chords do not turn to mud. That and
+// the clean note under it are the pedal. Modelled on the published circuit of an op-amp soft clipper
+// (fugue's NOTICE.md). `drive` is how hard, `tone` how bright, `level` how loud. 1.0 in is 1 V.
+
+process mid_drive(in: audio) {
+    drive = param.lin(0, 1) 0.5  |> smooth(150ms)
+    tone  = param.lin(0, 1) 0.5  |> smooth(20ms)
+    level = param.lin(0, 1) 0.32 |> smooth(150ms)
+
+    gain = 11 + 106 * drive * drive * drive
+    // The diodes' capacitor takes the top off as the gain goes up.
+    mids = rc_low(rc_high(in, 720Hz), 660kHz / gain) * gain
+    edge = mids |> diodes(0.4)
+    out  = rc_low(@5(in) + edge, 480Hz * pow(8, tone * tone)) * level
+}
+
+live -> mid_drive -> out

@@ -1,0 +1,61 @@
+# An edit that changes a constant: every node carries (`structural` is the
+# engine's word for that), so the echo, the envelope, the filter, the
+# oscillator, the tremolo and the bar go on. The twin has played the edited source from the
+# top; the edit is after everything with a memory, so the two must agree.
+source a
+| tempo = 107bpm
+| process v(note, gate) {
+|     cut = param.log(100Hz, 8kHz) 1kHz |> smooth(20ms)
+|     dry = (saw(note) |> lpf(cut, 0.7)) * ar(5ms, 300ms, gate) |> tremolo(3Hz, 0.8)
+|     feedback loop = (dry + loop * 0.6) |> delay(173ms)
+|     out = (dry + loop) * 0.5
+| }
+| "c3 [~ e3] g3 ~" -> v
+| v                -> out
+edit b a (dry + loop) * 0.5 => (dry + loop) * 0.25
+start a
+twin b
+play 60001
+expect differs
+swap b
+expect structural = 1
+expect playhead = 60001
+play 1.5c
+expect same
+expect loudest > 0.05
+
+# A comment is an edit too, and here the twin is the source as it was.
+edit c b tempo => // a comment
+| // and another
+edit c b tempo = 107bpm => /* moved */ tempo = 107bpm
+start b
+twin b
+play 71
+swap c
+play 30000
+expect same
+
+# A tempo edit keeps the place in the bar, not the sample count.
+edit slow a 107bpm => 53.5bpm
+start a
+play 1.25c
+expect cycle ~ 1.25 0.00001
+swap slow
+expect cycle ~ 1.25 0.00001
+play 0.25c
+expect cycle ~ 1.5 0.00001
+expect step v.note = g3
+
+# An LFO's rate: its phase goes on from where it is. `out` is a tremolo's gain, 0.47625
+# at sample 5119 and 0.47618 one sample on; the clock times the new rate was at 0.198.
+source lfo
+| process v() { out = 0.5 |> tremolo(3Hz, 1.0) }
+| v -> out
+edit faster lfo 3Hz => 5Hz
+start lfo
+play 5120
+expect last ~ 0.47625 0.00001
+swap faster
+expect structural = 1
+play 1
+expect last ~ 0.47618 0.00001

@@ -1,0 +1,25 @@
+// rigs.fugue — the library's thirteen guitar rigs, one at a time.
+//
+// `rig.texas_blues` is plugged in: a mild overdrive pedal pushing a clean combo to the edge
+// of breakup. To play another, put `//` in front of its line and take it off one below. Keep
+// one line live: they all have the name `amp`. `fugue-play --library rig.texas_blues`
+// prints a rig with all its knobs; turn one here as `rig.texas_blues { drive = 0.7 }`.
+// `chord_strings` and `triplet_haze` keep time with `tempo`.
+
+tempo = 120bpm
+
+process amp = rig.texas_blues
+// process amp = rig.funk_quack         // a compressor into an envelope filter into a clean amp
+// process amp = rig.fuzz_and_vibe      // germanium fuzz and a photocell vibrato into a cranked stack
+// process amp = rig.chime_echo         // a chiming combo on the edge of breakup, two crossed delays
+// process amp = rig.sustain_lead       // compressor and fuzz for long sustain, delay and hall
+// process amp = rig.modern_metal       // noise gate and boost into a high-gain amp and a 4x12
+// process amp = rig.shoegaze           // drifting fuzz, swelling reverse-style echoes, a long wash
+// process amp = rig.barberpole         // echoes that spiral up or down
+// process amp = rig.grain_cloud        // six grain voices scatter your last 1.3 s
+// process amp = rig.one_world          // octave-up shimmer into a long dark hall, a slow chorus
+// process amp = rig.chord_strings      // six tuned strings ring with whatever you play
+// process amp = rig.op_amp_distortion  // a hard-clipping distortion pedal into a clean combo
+// process amp = rig.triplet_haze       // octave-and-fifth shimmer echoes in quarter-note triplets
+
+live -> amp -> out

@@ -1,0 +1,32 @@
+// filtered-saw.fugue — one saw through a low-pass filter: the classic synth voice, on a four-bar riff.
+//
+//   saw ─▶ ladder (a four-pole low-pass) ─▶ adsr (the loudness of each note) ─▶ a little room
+//
+// Each note opens the filter and lets it fall shut again, and a slow wave moves the whole sweep
+// up and down about every twelve seconds. Turn these while it plays:
+//   * `cutoff`    — where the filter rests: dark to bright
+//   * `resonance` — a peak at the cutoff: from none to a ring on every note
+//   * `open`      — how far each note opens the filter, in octaves
+//   * `decay`     — how fast it falls shut: short is plucky, long is round
+//   * `drift`     — how far the slow wave moves it, in octaves
+
+tempo = 108bpm
+
+process voice(note, gate, trig) {
+    cutoff    = param.log(80Hz, 4kHz) 420Hz |> smooth(20ms)
+    resonance = param.lin(0, 0.95)    0.6   |> smooth(20ms)
+    open      = param.lin(0, 5)       2.5   |> smooth(20ms)
+    decay     = param.log(30ms, 2s)   260ms
+    drift     = param.lin(0, 2)       0.8   |> smooth(20ms)
+    level     = param.lin(0, 1)       0.8   |> smooth(100ms)
+
+    env = adsr(3ms, decay, 0.3, 150ms, gate, trig)
+    fc  = min(cutoff * pow(2, open * env + drift * sine(0.08Hz)), 14kHz)
+    out = (saw(note) |> ladder(fc, resonance)) * env * level
+}
+process room = fx.room { level = 0.2 }
+
+"<[a2 ~ a2 a3 ~ g3 e3 g3] [a2 ~ a2 c4 ~ b3 g3 e3] [f2 ~ f2 f3 ~ e3 c3 e3] [g2 ~ g2 b3 ~ a3 g3 d3]>"
+-> voice
+voice -> out
+voice -> room -> out

@@ -1,0 +1,25 @@
+// Lesson 7, arrange: a song is a grid of on and off. Multiply a voice by a slow pattern of `1`s and `0`s
+// and it plays only in those bars.
+tempo = 124bpm
+
+process kick = drums.kick { freq = 50Hz; punch = 0.2; decay = 100ms; drive = 4; level = 0.2 }
+process hat(gate, trig) {
+    tone = param.log(6kHz, 13kHz) 9kHz |> smooth(8ms)
+    out  = (noise(13) |> bpf(tone, 0.6)) * adsr(1ms, 60ms, 0.0, 5ms, gate, trig) * 0.13
+}
+process bass(note, gate) {
+    out = (saw(note) |> ladder(780Hz, 0.5) |> tanh(1.6)) * ar(6ms, 180ms, gate) * 0.28
+}
+process keys(note, gate, trig) voices 6 {
+    out = (saw(note) |> ladder(1.9kHz, 0.4)) * adsr(20ms, 600ms, 0.5, 700ms, gate, trig) * 0.085
+}
+
+"1 ~ ~ ~ 1 ~ ~ ~"         -> kick
+"~ ~ 1 ~ ~ ~ 1 1"         -> hat
+"bb1 ~ bb1 f1 ~ ab1 f1 ~" -> bass
+"<Bbm9 Fm9>" |> voicing   -> keys
+
+kick * "<1 1 1 1 1 1 1 0>" -> out
+hat  * "<0 0 1 1 1 1 1 0>" -> out
+bass * "<0 1 1 1 1 1 0 0>" -> out
+keys * "<1 0 0 1 1 1 1 1>" -> out

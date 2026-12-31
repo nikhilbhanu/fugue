@@ -1,0 +1,32 @@
+// A two-oscillator polysynth with one page of knobs: comping chords, stabs, leads.
+
+process keys(note, gate, trig, vel) voices 6 {
+    shape   = param.lin(0.0, 2.0)     1.0   |> smooth(10ms)  // 0 triangle, 1 saw, 2 pulse
+    detune  = param.lin(0.0, 50.0)    6.0   |> smooth(10ms)  // osc 2 above osc 1, in cents
+    sub     = param.lin(0.0, 1.0)     0.35  |> smooth(10ms)
+    cutoff  = param.log(100Hz, 12kHz) 900Hz |> smooth(12ms)
+    q       = param.lin(0.0, 0.9)     0.2   |> smooth(10ms)
+    env     = param.lin(0.0, 1.0)     0.4   |> smooth(10ms)  // filter envelope depth
+    attack  = param.log(1ms, 2s)      6ms
+    release = param.log(20ms, 4s)     350ms
+    level   = param.lin(0.0, 0.8)     0.406 |> smooth(50ms)
+
+    ta    = clamp(shape, 0.0, 1.0)
+    tb    = clamp(shape - 1.0, 0.0, 1.0)
+    f2    = note * (1.0 + detune * 0.000578)
+    osc1  = (tri(note) * (1.0 - ta) + saw(note) * ta) * (1.0 - tb) + pulse(note, 0.5) * tb
+    osc2  = (tri(f2) * (1.0 - ta) + saw(f2) * ta) * (1.0 - tb) + pulse(f2, 0.5) * tb
+    mixed = ((osc1 * 0.85 + osc2 * 0.85 + tri(note * 0.5) * sub) * 0.35) |> tanh(1.0)
+
+    fenv = adsr(attack, 600ms, 0.3, release, gate, trig)
+    flt  = mixed |> hpf(120Hz, 0.15) |> ladder(cutoff + fenv * (env * 6kHz), q)
+
+    // Each note holds the `vel` it was struck with. What still rang at the old one is let go over 8 ms.
+    // `level` is the fader over all of it.
+    dry = flt * adsr(attack, 800ms, 0.8, release, gate, trig)
+    go  = adsr(0s, 8ms, 0, 8ms, 0, trig)
+    feedback rest = rest + (@1(dry) * (@1(vel) - vel) - rest) * (go >= 1)
+    out = (dry * vel + rest * go) * level
+}
+
+"~ <Am7 D7> ~ ~ ~ ~ <Am7 D7> ~" |> voicing -> keys -> out

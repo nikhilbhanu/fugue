@@ -1,0 +1,18 @@
+// Echoes in time with `tempo` that cross from side to side: dotted eighths left, quarters right.
+
+// The dry sound comes through in the middle; `wet` is how loud the echoes are.
+process echo(in: audio) {
+    wet     = param.lin(0.0, 1.0)     0.6  |> smooth(150ms)
+    repeats = param.lin(0.0, 0.8)     0.5  |> smooth(30ms)
+    damp    = param.log(500Hz, 12kHz) 5kHz |> smooth(15ms)
+    level   = param.lin(0.0, 1.5)     1.0  |> smooth(150ms)
+
+    // each side feeds the other
+    feedback {
+        dl = ((in + dr * repeats) |> delay(bar * 3/16)) |> lpf(damp, 0.6)
+        dr = ((in + dl * repeats) |> delay(bar / 4)) |> lpf(damp, 0.6)
+    }
+    out = (in + dl * wet, in + dr * wet) * level
+}
+
+live -> echo -> out

@@ -1,0 +1,23 @@
+// Chorus, echo and a long hall in one, to thicken a synth: route the dry sound to `out` too.
+
+process lush(in: audio) {
+    drive   = param.lin(1.0, 3.0)     1.0    |> smooth(20ms)  // 1 is all but clean
+    rate    = param.log(0.05Hz, 4Hz)  0.4Hz  |> smooth(20ms)
+    depth   = param.lin(0.0, 1.0)     0.5    |> smooth(20ms)
+    time    = param.lin(60ms, 1000ms) 375ms  |> smooth(200ms)
+    repeats = param.lin(0.0, 0.9)     0.35   |> smooth(20ms)
+    echo    = param.lin(0.0, 1.0)     0.0    |> smooth(100ms)
+    size    = param.lin(0.5, 4.0)     3.0    |> smooth(200ms)
+    damp    = param.log(1kHz, 10kHz)  4.2kHz |> smooth(20ms)
+    reverb  = param.lin(0.0, 2.0)     0.6    |> smooth(100ms)
+    level   = param.lin(0.0, 2.0)     1.0    |> smooth(100ms)
+
+    warm  = in |> tanh(drive)
+    thick = (warm + (warm |> delay(10ms + 10ms * depth * sine(rate)))) * 0.5
+    out   = (thick * 0.4
+             + (thick |> delay_fb(time, repeats)) * echo
+             + (thick |> fdn8(size, damp, 0.93)) * reverb)
+        * level
+}
+
+live -> lush -> out

@@ -1,0 +1,21 @@
+// A hall whose tail climbs: each time round, what is ringing goes back in an octave higher.
+process shimmer(in: audio) {
+    shine = param.lin(0, 1)        0.6  |> smooth(20ms)
+    tail  = param.lin(0, 0.95)     0.85 |> smooth(20ms)
+    damp  = param.log(1kHz, 10kHz) 4kHz |> smooth(20ms)
+    mix   = param.lin(0, 1)        0.4  |> smooth(200ms)
+    level = param.lin(0, 1.5)      1.2  |> smooth(100ms)
+
+    // A read that catches up with now at the speed of sound plays an octave up. Two take turns, each silent as it jumps
+    // back. Nothing can howl: what goes round is an octave higher each time, until the hall's damping has it. Only the
+    // deepest lows, which an octave hardly moves, could, and they are cut.
+    turn = fract(phasor(1 / 640ms) + (0, 0.5))
+    fade = sin(turn * 3.14159)
+    feedback wash = (in
+                     + sum((wash |> hpf(150Hz, 0.7) |> delay(640ms * (1 - turn))) * fade * fade)
+                         * shine)
+        |> fdn8(1.8, damp, tail)
+    out  = lerp(in, wash, mix) * level
+}
+
+live -> shimmer -> out

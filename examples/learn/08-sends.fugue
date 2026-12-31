@@ -1,0 +1,56 @@
+// Sends: a dub desk. Each part may go to `out`, to the echo and to the hall, and each of those lines may have
+//   its own gain, its own mask (a pattern) and its own place.
+// Listen for: the stab is always dry, but only its last hit of the bar is thrown into the echo; the snare
+//   falls into the hall once in four bars. `live` is on the desk too: run it with `--input` and play along.
+// Change by hand: the mask on `stab * 0.9 * "0 0 0 1" -> echo` to `"1"`, and every hit is thrown.
+// Listen for 45 seconds.
+
+tempo = 72bpm
+
+process kick = drums.kick { decay = 340ms; level = 0.31 }
+process snare = drums.snare { wires = 0.3; freq = 260Hz; decay = 180ms; level = 0.18 }
+process hat = drums.hat { decay = 70ms; level = 0.088 }
+process stab = synth.keys { shape = 2; cutoff = 700Hz; env = 0.3; release = 90ms; level = 0.25 }
+process bass(note, gate, trig) {
+    out = (tri(note) + saw(note) * 0.2 |> lpf(300Hz, 0.3))
+        * adsr(6ms, 300ms, 0.7, 90ms, gate, trig)
+        * 0.24
+}
+process melodica = synth.keys voices 1 {
+    shape  = 2
+    cutoff = 1.6kHz
+    attack = 40ms
+    env    = 0.1
+    level  = 0.34
+}
+process echo = fx.tape_echo { time = 416ms; repeats = 0.68; wobble = 5ms; mix = 1; level = 0.8 }
+process hall = fx.hall { tail = 0.88; damp = 3kHz; level = 0.5 }
+
+// a stereo place for things that are to be heard far off, to one side
+process far(in: (audio, audio)) -> (audio, audio) {
+    out = (in |> lpf(1.4kHz, 0.4) |> delay([11ms, 17ms])) * 0.8
+}
+
+"~ ~ 1 ~"                                                    -> kick
+"~ ~ [1 ~ ~ <~ ~ ~ 1>] ~"                                    -> snare
+"[1 1] [1 1?] [1 1] [1 [1 1]]" |> swing_by(1/6, 4)           -> hat
+"~ [c3,eb3,g3] ~ [c3,eb3,g3]"                                -> stab
+"<[c2 ~ eb2 c2 ~ ~ g1 bb1] [c2 ~ ~ ab1 ~ g1 ~ ~]>"           -> bass
+"<~ [~ g4 _ bb4] [c5 _ _ ~] [~ eb5 d5 c5] [g4 _ _ ~] ~ ~ ~>" -> melodica
+
+kick                                     -> out
+bass                                     -> out
+snare                                    -> out
+snare    * 0.8 * "<0 0 0 1>"             -> hall
+hat      |> pan(0.35)                    -> out
+stab     * 0.8 |> pan(-0.3)              -> out
+stab     * 0.9 * "0 0 0 1"               -> echo
+melodica * 0.7 |> pan(0.2)               -> out
+melodica * 0.9 * "<1 0 1 1>" |> pan(0.8) -> far
+melodica * 0.6                           -> hall
+live     * 0.5 * "<1 1 1 0>"             -> echo
+live     * 0.4                           -> hall
+far                                      -> out
+echo                                     -> out
+echo     * 0.4                           -> hall
+hall                                     -> out

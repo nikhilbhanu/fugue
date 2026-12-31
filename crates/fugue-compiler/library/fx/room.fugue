@@ -1,0 +1,12 @@
+// A plain room, small to large, light on the machine: only the reverb comes out.
+
+process room(in: audio) {
+    size  = param.lin(0.5, 4.0)    2.2    |> smooth(200ms)
+    tail  = param.lin(0.0, 0.95)   0.84   |> smooth(20ms)
+    damp  = param.log(1kHz, 10kHz) 3.2kHz |> smooth(20ms)
+    level = param.lin(0.0, 1.0)    0.35   |> smooth(100ms)
+
+    out = (in |> fdn8(size, damp, tail)) * level
+}
+
+live -> room -> out

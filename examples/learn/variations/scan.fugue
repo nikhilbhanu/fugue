@@ -1,0 +1,41 @@
+// A variation on `theme.fugue`: `scan`. Two grains read the last two seconds of the keys, an octave up. The rest is the same.
+// Listen for: a high echo of the chords, from a place that moves; in the last two bars of four the memory stops
+//   recording and goes on playing what it had.
+// Change by hand: `"<1 1 0 0>" -> grains.rec` to `"1"`.
+
+tempo = 96bpm
+
+grain(x, rec, rate, i) {
+    life = phasor(rate)
+    born = @1(life) > life
+    from = latch(abs(noise(i + 1)), born) * 0.6s + 0.5s
+    move = 2 - latch(rec, born)
+    out  = scan(x, rec, 2s, from + move * (1 - life) / rate) * (4 * life * (1 - life))
+}
+process kick(gate, trig) {
+    fall = adsr(0s, 60ms, 0, 60ms, gate, trig)
+    out  = sine(48Hz + 130Hz * fall * fall) * adsr(1ms, 220ms, 0, 100ms, gate, trig) * 0.26
+}
+process bass(note, gate, trig) {
+    out = (tri(note) + saw(note) * 0.3 |> lpf(420Hz, 0.3))
+        * adsr(5ms, 200ms, 0.6, 90ms, gate, trig)
+        * 0.24
+}
+process keys(note, gate, trig) voices 4 {
+    env = adsr(8ms, 500ms, 0.4, 300ms, gate, trig)
+    out = (saw(note) |> lpf(500Hz + 1.8kHz * env, 0.4)) * env * 0.11
+}
+process grains(in: audio) {
+    rec = param.step(0, 1) 1
+    out = ((in |> grain(rec, 4.1Hz, 0)) + (in |> grain(rec, 5.3Hz, 1))) * 0.7
+}
+
+"1 ~ ~ 1 ~ ~ 1 ~"                                                              -> kick
+"<Dm7 Bbmaj7 Gm7 A7>" |> n("0 ~ 0 ~ 2 ~ 0 3") |> octave(-1)                    -> bass
+"[~ <Dm7 Bbmaj7 Gm7 A7>] <Dm7 Bbmaj7 Gm7 A7> ~ <Dm7 Bbmaj7 Gm7 A7>" |> voicing -> keys
+"<1 1 0 0>"                                                                    -> grains.rec
+
+keys -> grains -> out
+kick -> out
+bass -> out
+keys -> out

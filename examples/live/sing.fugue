@@ -1,0 +1,23 @@
+// Sing: your voice as it is, an echo on it, and a long hall behind both.
+// Wear headphones. From a phone's speaker the hall goes back into the microphone, and can howl.
+// Press input and sing a slow line, with gaps for the echo to fill. Too quiet? Raise the voice's level.
+tempo = 72bpm
+
+process voice(in: audio) {
+    level = param.lin(0, 1) 0.25 |> smooth(150ms)
+    out   = in * level |> hpf(120Hz, 0.3)  // the low cut takes out handling noise and breath
+}
+
+// Echoes that die away, each darker than the last: only the echo comes out.
+process echo(in: audio) {
+    level = param.lin(0, 1) 0.3 |> smooth(150ms)
+    feedback { again = (in + again * 0.35) |> delay(bar * 3/16) |> lpf(3kHz, 0.3) }
+    out = again * level
+}
+
+process hall = fx.hall { tail = 0.9; damp = 4kHz; level = 0.7 }
+
+live  -> voice -> out
+voice -> echo  -> out
+voice -> hall
+echo  -> hall  -> out

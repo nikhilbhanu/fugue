@@ -1,0 +1,36 @@
+// A wide, dense stereo hall: only the reverb comes out, so route the dry sound to `out` too.
+// Its structure follows a published reverb (fugue's NOTICE.md).
+
+H8 = hadamard(8)
+W  = [[1, 0, 1, 0, 1, 0, 1, 0],
+      [0, 1, 0, 1, 0, 1, 0, 1]]
+
+// A round of echoes, each spread over all eight lanes.
+diffuse(x, times, signs) = (x |> delay(times)) * signs |> mix(H8)
+
+process hall(in: audio) {
+    tail  = param.lin(0.0, 0.95)    0.85 |> smooth(20ms)
+    damp  = param.log(500Hz, 12kHz) 5kHz |> smooth(15ms)
+    level = param.lin(0.0, 2.0)     1.0  |> smooth(150ms)
+
+    // Four of them make one click a cloud before it goes round the tank.
+    s1 = in |> diffuse([7ms, 3ms, 12ms, 5ms, 14ms, 2ms, 10ms, 6ms], 1)
+    s2 = s1
+        |> diffuse([23ms, 13ms, 29ms, 17ms, 11ms, 26ms, 15ms, 21ms], [1, -1, 1, 1, -1, 1, -1, 1])
+    s3 = s2
+        |> diffuse([42ms, 55ms, 29ms, 49ms, 33ms, 59ms, 38ms, 51ms], [-1, 1, 1, -1, 1, -1, 1, 1])
+    s4 = s3
+        |> diffuse([78ms, 61ms, 104ms, 88ms, 69ms, 96ms, 58ms, 110ms], [1, 1, -1, 1, -1, 1, 1, -1])
+
+    // The tank: eight long delays that feed each other through the same mix,
+    // darker each time round.
+    feedback {
+        y = delay(s4 + lpf(y |> mix(H8), damp, 0.5) * tail,
+                  [120ms, 128ms, 139ms, 149ms, 158ms, 172ms, 184ms, 198ms])
+    }
+
+    // Even lanes left, odd lanes right, over the first echoes.
+    out = ((y |> mix(W)) * 0.25 + (s1 |> mix(W)) * 0.06) * level
+}
+
+live -> hall -> out

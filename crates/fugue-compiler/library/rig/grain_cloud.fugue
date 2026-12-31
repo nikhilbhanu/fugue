@@ -1,0 +1,75 @@
+// Scatters your last 1.3 s as a cloud of short grains, an octave down to an octave up.
+
+LR = [[1.0, 0.0, 0.7, 0.3, 0.5, 0.5],
+      [0.0, 1.0, 0.3, 0.7, 0.5, 0.5]]
+
+// Six grain voices at random places and pitches (octave down, unison, fifth, octave up).
+// Play a phrase, then raise `hold` to freeze it and play over the cloud.
+// Knobs: `hold`, `density` (grains per second), `spread` (how far back), `pitchy` (0 is all in
+// unison), `damp` (low-pass), `wet`/`dry`, `volume`, `level`.
+process grain_cloud(in: audio) {
+    trim    = param.lin(0.0, 4.0) 1.0 |> smooth(200ms)
+    raw     = (in |> hpf(70Hz, 0.7)) * trim
+    // ── amp: a clean amp-and-speaker sketch, so the effect is fed an amp and not a bare pickup ──
+    volume  = param.lin(0.5, 10.0) 2.0 |> smooth(200ms)
+    pre     = ((raw * volume * 2.0) |> tape_sat(0.8, 0.3)) |> hpf(100Hz, 0.5)
+    boost   = pre |> peak(480Hz, -6dB, 0.6) |> peak(3kHz, 4dB, 0.7)
+    power   = (boost * 1.2) |> tanh(1.3)
+    x       = (power
+               |> peak(90Hz, 5dB, 2.0)
+               |> hpf(87Hz, 0.5)
+               |> peak(1506Hz, -6.6dB, 4.0)
+               |> peak(2279Hz, 7.2dB, 4.0)
+               |> peak(4680Hz, 8.3dB, 1.92)
+               |> lpf(3517Hz, 1.31)
+               |> lpf(6052Hz, 0.5)) * 0.5
+    hold    = param.step(0.0, 1.0) 0.0
+    h       = hold |> smooth(30ms)
+    // the memory: a 1.3 s loop that records the input, or, frozen, recirculates at gain 1
+    feedback mem = (x * (1.0 - h) + mem * h) |> delay(1300ms)
+    src     = x * (1.0 - h) + mem * h
+    // grain clocks: six rates near `density`, all different so grains never line up
+    density = param.log(1.0, 40.0) 6.0
+    // a grain keeps the rate, reach and pitch it started with, so a knob moves the next one
+    feedback {
+        let gp   = phasor(1Hz * rate)
+        let wrap = (gp < @1(gp))  // 1 on the sample a grain starts
+        rate     = lerp(rate, density * [1.0, 1.13, 0.87, 1.29, 0.71, 1.07], max(wrap, rate <= 0.0))
+    }
+    rnd    = (noise(11), noise(12), noise(13), noise(14), noise(15), noise(16))
+    rnd2   = (noise(21), noise(22), noise(23), noise(24), noise(25), noise(26))
+    // sample and hold at each grain start: where in the memory, and which pitch
+    feedback pos = lerp(pos, rnd * 0.5 + 0.5, wrap)
+    feedback pit = lerp(pit, rnd2 * 0.5 + 0.5, wrap)
+    spread = param.lin(0.0, 1.0) 0.7                              // how far back grains may reach
+    feedback reach = lerp(reach, spread, wrap)
+    // pitch set: 0.5, 1, 1.5, 2 chosen by thresholds; `pitchy` 0 = all unison, 1 = full set
+    pitchy = param.lin(0.0, 1.0) 0.6
+    rset   = 0.5 + 0.5 * (pit > 0.2) + 0.5 * (pit > 0.6) + 0.5 * (pit > 0.85)
+    feedback mixed = lerp(mixed, pitchy, wrap)
+    r      = lerp(1.0, rset, mixed)
+    // grain length = one clock period; within it the read point moves at slope (1 - r)
+    glen   = 1.0 / max(rate, 0.1)
+    // start far enough back that an upward grain (read point moving toward now) never
+    // reaches the write point: (r - 1) * glen of headroom when r > 1
+    start  = 0.01 + max(r - 1.0, 0.0) * glen + pos * reach * 0.6  // seconds back
+    // over the grain the delay changes by (1 - r) * glen: pitch ratio r. The clamp keeps
+    // the read point inside the delay's range
+    dly    = clamp(start + (1.0 - r) * gp * glen, 0.002, 1.3)
+    grain  = (src |> delay(1s * dly)) * sin(gp * 3.14159265) * sin(gp * 3.14159265)
+    cloud  = (grain |> mix(LR)) * 0.5
+    // tame and soften the cloud: low-pass, then a short diffuse space
+    damp   = param.log(1kHz, 16kHz) 7kHz |> smooth(20ms)
+    cl     = cloud[0] |> lpf(damp, 0.6)
+    cr     = cloud[1] |> lpf(damp, 0.6)
+    vl     = cl + (cl |> fdn8(1.4, 6kHz, 0.7)) * 0.5
+    vr     = cr + (cr |> fdn8(1.7, 6kHz, 0.7)) * 0.5
+    wet    = param.lin(0.0, 2.0) 0.8 |> smooth(150ms)
+    dry    = param.lin(0.0, 1.0) 0.7 |> smooth(150ms)
+    // the sum is rounded off below full scale, then `level` sets the output
+    level  = param.lin(0.0, 1.0) 0.621 |> smooth(100ms)
+    out    = ((((x * dry + vl * wet) * 1.3) |> tanh(1.0)) * level,
+              (((x * dry + vr * wet) * 1.3) |> tanh(1.0)) * level)
+}
+
+live -> grain_cloud -> out

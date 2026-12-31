@@ -1,0 +1,22 @@
+// What you just played in grains, out of order, some of them an octave up; `hold` keeps it.
+process cloud(in: audio) {
+    size  = param.log(40ms, 500ms) 180ms |> smooth(50ms)
+    reach = param.log(20ms, 1s)    700ms |> smooth(50ms)
+    high  = param.lin(0, 1)        0.3   |> smooth(150ms)  // how many of the grains are an octave up
+    hold  = param.step(0, 1)       0
+    mix   = param.lin(0, 1)        0.5   |> smooth(10ms)
+    level = param.lin(0, 2)        1.2   |> smooth(150ms)
+
+    // Each side has two readers that take turns. As one falls silent it picks a new place at random, and a pitch. A reader
+    // that stands still plays the tape as it passes; one that catches up plays higher, and has to once the tape stops.
+    turn = fract(phasor(1 / size) + [0, 0.5, 0.25, 0.75])
+    new  = turn < @1(turn)
+    luck = latch((noise(1), noise(2), noise(3), noise(4)), new) * 0.5 + 0.5
+    up   = latch((noise(5), noise(6), noise(7), noise(8)), new) * 0.5 + 0.5 < high
+    feedback back = (back - (up + hold) / sr, luck * reach + size * 2)[new]
+    fade = sin(clamp(0.5 + (0.25 - abs(turn - 0.5)) * 8, 0, 1) * 1.5708)
+    all  = (in |> scan(1 - hold, 2s, back)) * fade * fade
+    out  = lerp(in, (all[0] + all[1], all[2] + all[3]), mix) * level
+}
+
+live -> cloud -> out

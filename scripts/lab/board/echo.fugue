@@ -1,0 +1,5 @@
+// The library's tape echo on the audio input.
+// Pots: time, repeats, wobble, rate.
+process echo = fx.tape_echo { mix = 0.5 }
+
+live -> echo -> out

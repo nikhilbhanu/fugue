@@ -1,0 +1,67 @@
+# A swap in the middle of a note, in its release, and on the note itself.
+source a
+| process lead(note, gate, trig) voices 2 {
+|     out = (saw(note) |> lpf(1200Hz, 0.7)) * adsr(2ms, 50ms, 0.6, 900ms, gate, trig) * 0.3
+| }
+| "~ c3 ~ e3" -> lead
+| lead        -> out
+edit b a process => // an edit
+| // of nothing
+edit b a process => /* an edit */ process
+start a
+twin a
+to 40000
+swap b
+expect structural = 1
+to 48003
+swap a
+to 60001
+swap b
+to 90000
+expect loudest > 0.02
+expect same
+
+# The first note is on sample 24000. One sample before, on it, one after.
+start a
+twin a
+to 23999
+swap b
+to 40000
+expect same
+start a
+twin a
+to 24000
+expect loudest = 0
+swap b
+to 40000
+expect loudest > 0.05
+expect same
+start a
+twin a
+to 24001
+swap b
+to 40000
+expect same
+
+# In a fade the old engine has already struck the note when its state moves:
+# it must not be struck twice. The gate is the output, so two would read 2.
+source count
+| process v(note, gate) voices 4 { out = gate }
+| process silent() { out = 0.0 }
+| "~ c3 ~ e3" -> v
+| v           -> out
+edit fewer count process silent() { out = 0.0 } => // gone
+start count
+twin count
+to 23936
+swap fewer fade
+expect structural = 0
+to 30000
+expect last = 1
+expect same
+start count
+twin count
+to 24000
+swap fewer fade
+to 90000
+expect same

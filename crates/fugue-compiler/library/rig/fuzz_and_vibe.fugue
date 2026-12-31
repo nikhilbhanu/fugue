@@ -1,0 +1,226 @@
+// A germanium fuzz and a swirling photocell vibrato into a cranked British stack: late-sixties lead.
+
+// Play big chords and bluesy leads; roll `guitar` (the guitar's own volume knob) down and the fuzz cleans up.
+// Knobs: `guitar`, `drive` (the fuzz), `speed`/`vibe` (vibrato rate and mix), `volume`,
+// `treble`/`mid`/`bass`, `presence`, `level`.
+// Its circuits are modelled on published ones (fugue's NOTICE.md).
+
+// Antialiasing for the clippers. UP makes eight points of each sample for a clipper to work on,
+// and DOWN filters its answers back to one, five samples late.
+UP   = [[-0.005198, -0.062403, 0.567601, 0.567601, -0.062403, -0.005198],
+        [0.0, -0.073264, 0.461367, 0.661722, -0.037784, -0.01204],
+        [0.0, -0.069633, 0.349597, 0.736955, 0.0052, -0.022119],
+        [0.0, -0.060153, 0.242703, 0.784853, 0.066991, -0.034394],
+        [0.0, -0.047531, 0.146843, 0.801377, 0.146843, -0.047531],
+        [0.0, -0.034394, 0.066991, 0.784853, 0.242703, -0.060153],
+        [0.0, -0.022119, 0.0052, 0.736955, 0.349597, -0.069633],
+        [0.0, -0.01204, -0.037784, 0.661722, 0.461367, -0.073264]]
+DOWN = [[0.0, -0.00206, -0.003469, -0.004926, -0.006363, -0.007591, -0.008441, -0.008649],
+        [-0.008246, -0.001754, 0.004729, 0.01289, 0.022711, 0.033887, 0.046038, 0.058534],
+        [0.070796, 0.078949, 0.086127, 0.090707, 0.092262, 0.090707, 0.086127, 0.078949],
+        [0.070796, 0.058534, 0.046038, 0.033887, 0.022711, 0.01289, 0.004729, -0.001754],
+        [-0.008246, -0.008649, -0.008441, -0.007591, -0.006363, -0.004926, -0.003469, -0.00206]]
+
+process fuzz_and_vibe(in: audio) {
+    trim     = param.lin(0.0, 4.0)     1.0    |> smooth(20ms)
+    guitar   = param.lin(0.0, 1.0)     1.0    |> smooth(100ms)
+    drive    = param.lin(0.0, 1.0)     0.8    |> smooth(20ms)
+    speed    = param.log(0.5Hz, 7.6Hz) 1.6Hz
+    vibe     = param.lin(0.0, 1.0)     1.0    |> smooth(30ms)
+    volume   = param.lin(0.0, 10.0)    8.0    |> smooth(20ms)
+    treble   = param.lin(0.0, 1.0)     0.6    |> smooth(20ms)
+    mid      = param.lin(0.0, 1.0)     0.6    |> smooth(20ms)
+    bass     = param.lin(0.0, 1.0)     0.5    |> smooth(20ms)
+    presence = param.lin(0.0, 1.0)     0.5    |> smooth(20ms)
+    level    = param.lin(0.0, 1.0)     0.0832 |> smooth(20ms)
+
+    // ── the guitar into the fuzz: pickup 6k + 2.2 H, the 250k audio volume pot ──
+    fuzz_a   = exp(4.60517 * guitar) * 0.01010101 - 0.01010101
+    fuzz_rs  = (256.001 - 250.0 * fuzz_a) * (fuzz_a * 0.9765625 + 0.0000039)
+    fuzz_re  = 1.0015 - drive
+    fuzz_ke  = 1.0 / (1.0 / fuzz_rs + 0.1244 + 9.19 * fuzz_re)
+    fuzz_kf  = 9.19 * drive * fuzz_ke
+    fuzz_vt0 = ((in * trim) * (fuzz_a * -0.9765625 - 0.0000039))
+        |> onepole_lp(1.0 / (1.0 + 0.0094697 * fuzz_rs + 0.0094697 / (0.1244 + 9.19 * fuzz_re)))
+    // below the 20u's corner Q2's emitter follows and the 100k feeds back
+    fuzz_vt  = fuzz_vt0
+        - fuzz_kf
+            / (1.0 + fuzz_kf)
+            * (fuzz_vt0 |> onepole_lp(1.0 / (1.0 + (1.0 + fuzz_kf) / (drive * 960.0 + 0.96))))
+    // ── Q1's base, solved in closed form (Wright omega); its current directly ──
+    fuzz_d   = 1.0 / (1.0 + 3.6666667 * fuzz_re)
+    fuzz_r1  = (0.0125 + 1.21 * fuzz_re * fuzz_d) * fuzz_rs / (1.0 + 0.01 * fuzz_rs)
+    fuzz_z0  = fuzz_r1 * 9.1638 + ln(fuzz_r1 * 0.0110779) + 6.71689
+    // the 2.2u charging on the junction's rectified current shifts the bias
+    // capped at 80 so exp stays finite on a very hot input: a NaN would stay in the filters after it
+    fuzz_vq  = (fuzz_vt, @1(fuzz_vt), @2(fuzz_vt), @3(fuzz_vt), @4(fuzz_vt), @5(fuzz_vt)) |> mix(UP)
+    fuzz_z   = min(max((fuzz_vq - 0.5 * (max(fuzz_vt, 0.0) |> onepole_lp(0.9993058)))
+                           * 36.92626
+                           / (1.0 + 0.01 * fuzz_rs)
+                       + fuzz_z0,
+                       -15.0),
+                   80.0)
+    fuzz_y   = ln(1.0 + exp(fuzz_z))
+    fuzz_y0  = ln(1.0 + exp(fuzz_z0))
+    // ── Q2: a window on Q1's current about its rest; cut off at zero, saturating at the 8.67k ──
+    fuzz_x2  = 0.486 - 120.0 * fuzz_d * 0.027081 / fuzz_r1 * (fuzz_y
+                                                                  * (1.0 + fuzz_z - ln(fuzz_y))
+                                                                  / (1.0 + fuzz_y)
+                                                              - fuzz_y0
+                                                                  * (1.0 + fuzz_z0 - ln(fuzz_y0))
+                                                                  / (1.0 + fuzz_y0))
+    // cut-off knee: Q2's base current going exponential, about 0.1 mA wide here; saturation is sharp
+    fuzz_ic2 = min(0.1 * ln(1.0 + exp(min(fuzz_x2 * 10.0000, 80.0))), 0.976) - 0.486772
+    fuzz_i   = (sum(fuzz_ic2 * DOWN[0])
+                + sum(@1(fuzz_ic2) * DOWN[1])
+                + sum(@2(fuzz_ic2) * DOWN[2])
+                + sum(@3(fuzz_ic2) * DOWN[3])
+                + sum(@4(fuzz_ic2) * DOWN[4]))
+    fuzz_h   = (fuzz_i - (fuzz_i |> onepole_lp(0.995078))) * 0.033398
+    fuzzed   = fuzz_h * (abs(fuzz_h) > 1e-7)
+
+    // ── vibe: LFO into the lamp (amps), filament temperature, photocell conductance;
+    //    four all-pass stages it tunes, mixed with the dry for the chorus ──
+    vibe_i  = clamp(0.02 + 0.02 * (1.0 + 0.5 * speed / 1Hz) * sine(speed), 0.0, 0.035)
+    feedback vibe_t = vibe_t
+        + vibe_i * vibe_i * 0.16869888226848026 * (vibe_t + 780.8893965655448)
+        - 7.096317118931081e-14 * (pow(vibe_t + 928.5618237351426, 4.0) - 8100000000.0)
+    vibe_yt = exp(13.783455397967106 - 20928.0 / (vibe_t + 928.5618237351426))
+    feedback vibe_y = vibe_y + (vibe_yt - vibe_y) * ((vibe_yt > vibe_y)
+                                                         * 0.001736111111111111
+                                                     + (vibe_yt <= vibe_y)
+                                                         * 8.333333333333333e-05
+                                                         * (1.0 + 9.0 * vibe_y))
+    vibe_s  = 1.0 / (vibe_y + 0.0006979150788278674)
+    vibe_w1 = -0.06287735849056607 * fuzzed
+        + (fuzzed
+           |> allpass_fc(1Hz * min(3340.5110463568785 / (1.4578601179392268 + vibe_s), 21000.0)))
+    vibe_w2 = -0.2848309178743961 * vibe_w1
+        + (vibe_w1
+           |> allpass_fc(1Hz * min(507.7903854999688 / (2.7041143330628508 + vibe_s), 21000.0)))
+    vibe_w3 = -0.06330144927536242 * vibe_w2
+        + (vibe_w2
+           |> allpass_fc(1Hz * min(173938.62149185094 / (2.4130567606397495 + vibe_s), 21000.0)))
+    vibe_w4 = -0.07364999999999991 * vibe_w3
+        + (vibe_w3
+           |> allpass_fc(1Hz * min(21613.324751541804 / (2.98580032507891 + vibe_s), 21000.0)))
+    vibed   = 6.025 * fuzzed + vibe * 5.606314310206002 * vibe_w4
+
+    // ── first preamp tube, both channels jumpered ──
+    amp_inb = vibed - 0.6382 * (vibed |> onepole_lp(0.969123))
+    amp_a   = exp(0.460517 * volume) * 0.010101 - 0.010101
+    amp_en  = (vibed |> onepole_lp(0.469259) |> tape_sat(0.8849, 0.25406))
+        * (-41.22 * amp_a - 8.0913 * pow(amp_a, 4.0))
+    amp_eb  = (amp_inb |> tape_sat(0.7671, -0.34674))
+        * (-5.011 - 55.71 * sqrt(amp_a) + 30.465 * amp_a)
+
+    // ── the two volume pots, bright cap, 470k mixer ──
+    amp_am = 1.0 - amp_a
+    amp_aa = amp_a * amp_am
+    amp_vk = (0.0020833 - amp_aa) / (0.0020933 + amp_aa)
+    feedback amp_vap = amp_vk * amp_eb + @1(amp_eb) - amp_vk * amp_vap
+    amp_bd = amp_eb * (1.0 + amp_a) - amp_vap * amp_am
+    amp_bh = amp_bd - (amp_bd |> onepole_lp(0.993503))
+    amp_bs = amp_bh - 0.543671 * (amp_bh |> onepole_lp(0.905673))
+    amp_n  = 0.125358 * amp_en + 0.874642 * (amp_en |> onepole_lp(0.896723))
+    amp_g  = amp_n + amp_bs
+
+    // ── second preamp stage and the cathode follower ──
+    amp_x2 = amp_g - 0.368 * (amp_g |> onepole_lp(0.942636))
+    amp_cq = ((amp_x2, @1(amp_x2), @2(amp_x2), @3(amp_x2), @4(amp_x2), @5(amp_x2)) |> mix(UP))
+        |> tape_sat(1.21266, 0.08336)
+    amp_cf = (sum(amp_cq * DOWN[0])
+              + sum(@1(amp_cq) * DOWN[1])
+              + sum(@2(amp_cq) * DOWN[2])
+              + sum(@3(amp_cq) * DOWN[3])
+              + sum(@4(amp_cq) * DOWN[4]))
+
+    // ── tone stack (constants for 48 kHz); out in units of EL34 bias ──
+    st_l   = exp(bass * 4.3944) - 1.0
+    st_m   = mid
+    st_q   = st_m * (20360.609 * st_l - 40721.22 * st_m)
+    st_k   = 52.8 * st_m + 27.0 * st_l
+    st_tt  = treble * (44159.386 - 44159.386 * st_m + 22079.693 * st_l)
+    st_iv  = 2.0 / (50519.30 - 6431.716 * st_m + 24347.103 * st_l + st_q)
+    st_k1  = (206.392 + st_k) * st_iv
+    st_k3  = (44159.386 - 6289.367 * st_m + 22079.693 * st_l + 0.92998 * st_q) * st_iv
+    st_xh  = amp_cf * st_iv * -19.599
+    st_bx  = (854.8704 + 1684.704 * treble + 41407.62 * st_m + 427.4352 * st_l + st_tt + st_q)
+        * st_xh
+    st_b1x = (108.0 + 24.0 * treble + st_k + st_k) * st_xh
+    st_b3x = (st_tt + st_tt + 75740.038 * st_m + 1.85996 * st_q) * st_xh
+    feedback {
+        st_s3     = st_s3 - st_iv * (st_bx + st_s1 + st_s2 + st_s3)
+        st_s2     = st_s2 + st_b1x - st_k1 * (st_bx + st_s1 + st_s2 + st_s3) + st_s3 + st_s3
+        st_s1     = st_k3 * (st_bx + st_s1 + st_s2 + st_s3) - st_b3x - st_s1
+        stack_out = st_bx + st_s1 + st_s2 + st_s3
+    }
+
+    // ── into the phase inverter: coupling, presence ──
+    amp_x = stack_out
+        + presence
+            * presence
+            * (0.94757 + 0.21899 * presence)
+            * (stack_out - (stack_out |> allpass_fc(1132Hz)))
+
+    // ── phase inverter and four EL34: one Newton step on the feedback ──
+    amp_ye  = clamp(amp_x * 0.2689, -1.19, 1.19)
+    amp_env = abs(amp_ye) |> env_follow(9.2ms)
+    amp_xq  = (amp_x, @1(amp_x), @2(amp_x), @3(amp_x), @4(amp_x), @5(amp_x)) |> mix(UP)
+    amp_yq  = clamp(amp_xq * 0.2689, -1.19, 1.19)
+    amp_rq  = amp_xq - 2.674 * amp_yq
+    amp_vq  = clamp(amp_rq, -2.133, 2.133)
+    feedback amp_s = amp_s * 0.9956956 + sum(max(abs(amp_vq) - 1.0 - amp_s, 0.0)) * 0.0028935
+    amp_c   = 0.50358 - 0.1857 * (amp_env |> env_follow(55ms)) - 0.49642 * amp_s
+    amp_s1  = amp_s + 1.0
+    amp_ea  = amp_vq - amp_s1
+    amp_eb2 = -amp_vq - amp_s1
+    amp_ia  = max(amp_c + 0.49642 * amp_vq - 0.36692 * abs(amp_ea), 0.0)
+    amp_ib  = max(amp_c - 0.49642 * amp_vq - 0.36692 * abs(amp_eb2), 0.0)
+    amp_sa  = sqrt(amp_ia)
+    amp_sb  = sqrt(amp_ib)
+    amp_pq  = amp_yq
+        - (amp_yq - amp_ia * amp_sa + amp_ib * amp_sb)
+            / (1.0
+               + 3.4629
+                   * clamp((2.133 - abs(amp_rq)) * 10.0 + 0.5, 0.0, 1.0)
+                   * (amp_sa * (1.0 - 0.85 * clamp(amp_ea * 10.0 + 0.5, 0.0, 1.0))
+                      + amp_sb * (1.0 - 0.85 * clamp(amp_eb2 * 10.0 + 0.5, 0.0, 1.0))))
+    amp_pw  = (sum(amp_pq * DOWN[0])
+               + sum(@1(amp_pq) * DOWN[1])
+               + sum(@2(amp_pq) * DOWN[2])
+               + sum(@3(amp_pq) * DOWN[3])
+               + sum(@4(amp_pq) * DOWN[4]))
+
+    // ── speaker load, plate ceiling ──
+    amp_load = amp_pw |> peak(98.77Hz, 2.4525dB, 1.5378)
+    amp_L    = 1.17474 - 0.21815 * amp_env
+    amp_zz   = (amp_load + (amp_load |> hpf(1195Hz, 0.5)) * 0.36277) / amp_L
+    amp_zq   = (amp_zz, @1(amp_zz), @2(amp_zz), @3(amp_zz), @4(amp_zz), @5(amp_zz)) |> mix(UP)
+    amp_zc   = clamp(amp_zq, -0.7, 0.7)
+    amp_zo   = amp_zc + 0.3 * ((amp_zq - amp_zc) |> tanh(3.3333))
+    amp_ceil = (sum(amp_zo * DOWN[0])
+                + sum(@1(amp_zo) * DOWN[1])
+                + sum(@2(amp_zo) * DOWN[2])
+                + sum(@3(amp_zo) * DOWN[3])
+                + sum(@4(amp_zo) * DOWN[4]))
+        * amp_L
+
+    // ── a closed-back 4x12 cabinet ──
+    amp_cab = amp_ceil
+        |> hpf(105Hz, 0.76)
+        |> peak(1617Hz, -4.3dB, 4.0)
+        |> peak(2207Hz, 5.4dB, 4.0)
+        |> peak(4164Hz, 7.3dB, 1.72)
+        |> lpf(3528Hz, 1.6)
+        |> lpf(6713Hz, 0.5)
+    // room
+    feedback rm_ap = 0.6 * @330(rm_ap) - 0.6 * amp_cab + @331(amp_cab)
+    feedback {
+        rm_l = rm_ap + 0.4 * (@1102(rm_l) + @1103(rm_l))
+        rm_r = rm_ap + 0.4 * (@1380(rm_r) + @1381(rm_r))
+    }
+    out = (((amp_cab + 0.1 * rm_l) * level, (amp_cab + 0.1 * rm_r) * level) |> tanh(1.28)) * 0.78125
+}
+
+live -> fuzz_and_vibe -> out

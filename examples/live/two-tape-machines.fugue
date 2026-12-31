@@ -1,0 +1,22 @@
+// Two tape machines: what you play comes back five seconds later, a little darker, and
+// again, and again, under whatever you play next. One guitar becomes a slow orchestra.
+// Terry Riley's time-lag accumulator; Robert Fripp's evenings.
+//   fugue-play examples/live/two-tape-machines.fugue --input
+// With nothing plugged in `player` plays a note now and then: take out its lines to play alone.
+
+tempo = 60bpm
+
+process machines(in: audio) {
+    again = param.lin(0, 0.95) 0.85 |> smooth(50ms)
+    feedback loop = @240000(in + (loop |> lpf(3.5kHz, 0.4) |> tanh(1)) * again)
+    // the second machine hears itself through the room, a moment late on one side
+    out   = (in * 0.7 + loop, in * 0.7 + (loop |> delay_mod(18ms, 3ms, 0.2Hz))) * 0.5
+}
+
+process player = synth.keys voices 2 { shape = 0.4; attack = 120ms; release = 1.5s; level = 0.7 }
+
+"<[d4 _ _ ~] ~ [~ a4 _ _] [~ ~ g4 _] ~ [e4 _ _ c4] ~>" -> player
+
+player * 3.4 -> machines
+live         -> machines
+machines     -> out

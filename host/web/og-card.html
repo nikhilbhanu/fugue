@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<!--
+  Social card generator for fugue.fm — renders the static/og.png used by
+  og:image / twitter:image. Reproducible: re-run after a brand change.
+
+  Regenerate (from host/web/):
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+      --headless=new --disable-gpu --hide-scrollbars \
+      --force-device-scale-factor=2 --window-size=1200,630 \
+      --virtual-time-budget=8000 \
+      --screenshot=og@2x.png "file://$PWD/og-card.html"
+    magick og@2x.png -resize 1200x630 static/og.png && rm og@2x.png
+
+  Concept: "code |> sound" — a signal chain pipes (|>, orange) straight into
+  a live scope waveform. Paper + ink + signal-orange, the site's own palette.
+-->
+<link rel="stylesheet" href="static/vendor/fonts.css" />
+<style>
+  :root {
+    --paper: #ece6d4;
+    --ink: #141414;
+    --ink-2: #4a4640;
+    --ink-3: #7a7361;
+    --signal: #ff551d;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 26px;
+    padding: 84px 92px;
+    position: relative;
+  }
+
+  /* faint paper grain via a hairline frame, kept very subtle */
+  .frame {
+    position: absolute;
+    inset: 30px;
+    border: 1.5px solid rgba(20, 20, 20, 0.10);
+    border-radius: 4px;
+    pointer-events: none;
+  }
+
+  .chain {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 50px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .chain .pipe { color: var(--signal); font-weight: 700; padding: 0 0.32em; }
+  .chain .fn { color: var(--ink); }
+  .chain .arg { color: var(--ink-3); }
+
+  .scope {
+    margin-top: 4px;
+    display: block;
+  }
+  .scope path { fill: none; stroke: var(--signal); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  .scope .axis { stroke: rgba(20,20,20,0.14); stroke-width: 2; }
+
+  .foot {
+    position: absolute;
+    left: 92px;
+    bottom: 78px;
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
+  }
+  .mark {
+    font-family: 'Bricolage Grotesque', sans-serif;
+    font-style: italic;
+    font-weight: 700;
+    font-size: 60px;
+    letter-spacing: -0.035em;
+    line-height: 1;
+    display: inline-flex;
+    align-items: baseline;
+    color: var(--ink);
+  }
+  .mark .dot {
+    width: 13px; height: 13px;
+    background: var(--signal);
+    border-radius: 50%;
+    margin: 0 5px 7px 5px;
+    align-self: flex-end;
+  }
+  .mark .tld {
+    font-weight: 400;
+    font-size: 0.6em;
+    color: var(--ink-2);
+    margin-left: 3px;
+    align-self: flex-end;
+    margin-bottom: 7px;
+  }
+  .tag {
+    font-family: 'Caveat', cursive;
+    font-weight: 600;
+    font-size: 32px;
+    color: var(--ink-3);
+  }
+</style>
+</head>
+<body>
+  <div class="frame"></div>
+
+  <div class="chain">
+    <span class="fn">saw</span><span class="arg">(note)</span><span class="pipe">|&gt;</span><span class="fn">ladder</span><span class="arg">(cut)</span><span class="pipe">|&gt;</span>
+  </div>
+
+  <svg class="scope" id="scope" width="1016" height="190" viewBox="0 0 1016 190">
+    <line class="axis" x1="0" y1="95" x2="1016" y2="95" />
+    <path id="wave" d="" />
+  </svg>
+
+  <div class="foot">
+    <span class="mark">fugue<span class="dot"></span><span class="tld">fm</span></span>
+    <span class="tag">Sound and score in one language.</span>
+  </div>
+
+  <script>
+    // Plucked-note scope trace: fast attack, slow exponential decay.
+    const W = 1016, H = 190, cy = H / 2, N = 320;
+    let d = "";
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      const env = Math.min(1, t * 9) * Math.exp(-t * 2.4);
+      const y = cy - Math.sin(t * Math.PI * 2 * 8) * env * (cy * 0.94);
+      d += (i === 0 ? "M" : "L") + (t * W).toFixed(1) + " " + y.toFixed(1) + " ";
+    }
+    document.getElementById("wave").setAttribute("d", d.trim());
+  </script>
+</body>
+</html>

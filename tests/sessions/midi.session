@@ -1,0 +1,120 @@
+# The keyboard: a held key replaces the armed voice's pattern, MIDI-only mutes
+# the pattern while armed, and a key held across a swap is still held.
+source a
+| process lead(note, gate) { out = note * ar(0.01ms, 0.01ms, gate) }
+| process other(gate) { out = ar(1ms, 1ms, gate) * 0.0 }
+| "a4 a4 ~ a4" -> lead
+| "1"          -> other
+| lead         -> out
+| other        -> out
+edit b a "a4 a4 ~ a4" => "a4 a4 ~ [a4 a4]"
+start a
+play 100
+expect last ~ 440 0.001
+# Armed and idle, the pattern plays on.
+arm lead
+play 100
+expect last ~ 440 0.001
+expect keys lead = 0
+note 60 on
+play 50
+expect last ~ 261.6256 0.001
+expect keys lead = 1
+expect keys other = 0
+# The newest key wins; letting go of it returns to the one before.
+note 72 on
+play 50
+expect last ~ 523.2511 0.001
+note 72 off
+play 50
+expect last ~ 261.6256 0.001
+swap b
+expect structural = 1
+play 5000
+expect last ~ 261.6256 0.001
+expect keys lead = 1
+# Let go after the swap: no stuck note. The pattern's step is a rest here.
+to 60000
+note 60 off
+play 256
+expect last < 0.0001
+expect keys lead = 0
+to 80000
+expect last ~ 440 0.001
+
+# MIDI-only: the note that sounds plays out, then silence until a key.
+arm lead only
+to 100000
+expect last < 0.0001
+expect keys lead = 1
+note 69 on
+play 1000
+expect last ~ 440 0.001
+notes off
+play 1000
+expect last < 0.0001
+arm off
+play 1.0c
+expect loudest ~ 440 0.001
+expect keys lead = 0
+
+# A drum has no gate: a key strikes it, once.
+source drum
+| process k(trig) { out = trig }
+| "~" -> k
+| k   -> out
+start drum
+arm k
+play 1000
+expect loudest = 0
+note 60 on
+play 1
+expect last = 1
+play 1000
+expect loudest = 0
+
+# A poly voice keeps the keys it has slots for, across a swap too.
+source pad
+| process p(note, gate, trig) voices 3 {
+|     out = saw(note) * adsr(2ms, 50ms, 0.6, 100ms, gate, trig) * 0.2
+| }
+| "~" -> p
+| p   -> out
+edit pad2 pad process => /* an edit */ process
+start pad
+twin pad
+arm p
+note 60 on
+note 64 on
+note 67 on
+play 4000
+expect loudest > 0.1
+swap pad2
+play 4000
+expect same
+note 64 off
+play 4000
+expect same
+notes off
+play 30000
+expect same
+expect last = 0
+
+# A poly voice that no pattern plays is the keyboard's alone.
+source bare
+| process p(note, gate, trig) voices 3 {
+|     out = saw(note) * adsr(2ms, 50ms, 0.6, 100ms, gate, trig) * 0.2
+| }
+| p -> out
+start bare
+arm p
+play 1000
+expect loudest = 0
+note 60 on
+note 64 on
+play 4000
+expect loudest > 0.1
+expect keys p = 1
+notes off
+play 30000
+expect last = 0

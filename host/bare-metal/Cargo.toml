@@ -1,0 +1,29 @@
+[package]
+name = "fugue-c"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The fugue engine behind a C interface (include/fugue.h), for firmware and for any host that is not Rust."
+keywords = ["audio", "dsp", "embedded", "ffi", "fugue"]
+categories = ["multimedia::audio", "embedded", "no-std"]
+readme = "../../README.md"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[features]
+default = ["std"]
+# With it, memory is the system's. Without it the host links what `src/bare.rs` names.
+std = ["fugue-eval/std", "fugue-module/std", "fugue-kernel/std"]
+
+[dependencies]
+fugue-eval.workspace = true
+fugue-module.workspace = true
+fugue-kernel.workspace = true
+fugue-midi.workspace = true
+
+[dev-dependencies]
+fugue-compiler.workspace = true
+tempfile = "3"

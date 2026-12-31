@@ -1,0 +1,15 @@
+// One line of C: t & (t >> 8), the shortest piece of music there is (after viznut's bytebeat).
+// A counter ANDed with a slower copy of itself, one bit a lane.
+
+process byte() {
+    t    = phasor(1 / 65.536s) * 524288  // counts 8,000 a second, home after 65 s
+    slow = floor(t / 256)                // t >> 8
+    // bit i of a number is what is left of it, halved i times, after its twos are gone
+    a    = par(i, 8, floor(t / [1, 2, 4, 8, 16, 32, 64, 128][i]))
+    b    = par(i, 8, floor(slow / [1, 2, 4, 8, 16, 32, 64, 128][i]))
+    both = mod(a, 2) * mod(b, 2)
+    out  = (sum(both * [1, 2, 4, 8, 16, 32, 64, 128]) / 128 - 1 |> dc_block() |> lpf(3.4kHz, 0.4))
+        * 0.3
+}
+
+byte -> out

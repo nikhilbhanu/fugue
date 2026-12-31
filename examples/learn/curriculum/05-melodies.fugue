@@ -1,0 +1,9 @@
+// Lesson 5, melodies: bend a line with combinators. Outside the quotes `|>` transforms a pattern; try
+// `|> rev`, `|> off(0, rev)` or `|> every(4, rev)` after it.
+tempo = 112bpm
+
+process lead(note, gate, trig) {
+    out = (saw(note) |> ladder(2.6kHz, 0.3)) * adsr(4ms, 100ms, 0.2, 160ms, gate, trig) * 0.32
+}
+
+"a4 ~ c5 e4 ~ g4 d4 ~" -> lead -> out

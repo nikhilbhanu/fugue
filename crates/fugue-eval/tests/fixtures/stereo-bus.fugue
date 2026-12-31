@@ -1,0 +1,49 @@
+// stereo-bus.fugue — three voices into one two-wide bus.
+//
+// `in: (audio, audio)` arrives two wide: the panned voices keep their sides
+// and the mono kick feeds both. The bus compressor reads one detector from
+// both sides, so the gain is the same left and right and the image holds.
+
+tempo = 120bpm
+
+process kick = drums.kick {
+    freq  = 48Hz
+    bend  = 0
+    punch = 0.1
+    body  = 0.4
+    decay = 150ms
+    snap  = 0.94
+    tick  = 1
+    color = 1.6kHz
+    air   = 0
+    drive = 5
+    level = 0.286
+}
+
+process keys(note, gate, trig) voices 4 {
+    out = (saw(note) |> lpf(1.4kHz, 0.7)) * adsr(4ms, 180ms, 0.3, 240ms, gate, trig) * 0.25
+        |> pan(-0.7)
+}
+
+process bell(note, gate, trig) {
+    out = sine(note * 2.0) * adsr(1ms, 300ms, 0.0, 200ms, gate, trig) * 0.3 |> pan(0.8)
+}
+
+// glue: a slow attack lets the hits through, a quick release recovers.
+process bus(in: (audio, audio)) -> (audio, audio) {
+    thresh = 0.12
+    att    = 1.0 - exp(0.0 - 1Hz / (0.030 * sr))  // 30 ms
+    rel    = 1.0 - exp(0.0 - 1Hz / (0.100 * sr))  // 100 ms
+    x      = max(abs(in[0]), abs(in[1]))          // one detector, both sides
+    feedback e = e + (x - e) * lerp(rel, att, x > e)
+    out    = in * pow(max(e / thresh, 1.0), 1.0 / 4.0 - 1.0)
+}
+
+"1 ~ 1 [~ 1]"            -> kick
+"<Am7 Fmaj7>" |> voicing -> keys
+"e5 ~ g5 a5 ~ e5 ~ ~"    -> bell
+
+kick -> bus
+keys -> bus
+bell -> bus
+bus  -> out

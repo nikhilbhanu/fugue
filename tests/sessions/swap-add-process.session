@@ -1,0 +1,53 @@
+# Adding a process, with its routes, to a file that has one: the first plays on,
+# its oscillator, its echo, its knob and its held note as if nothing was edited.
+# (The new one is silent, so what is heard is the first alone.) The same when it
+# is taken out again.
+source one
+| process v(note, gate) {
+|     cut = param.log(100Hz, 8kHz) 2kHz |> smooth(20ms)
+|     out = ((saw(note) |> lpf(cut, 0.7)) * ar(5ms, 300ms, gate) * 0.3) |> delay_fb(173ms, 0.5)
+| }
+| "c3 [~ e3] g3 ~" -> v
+| "500 [2000 900]" -> v.cut
+| v                -> out
+edit two one c3 => c3
+| process w(note, gate) { out = saw(note) * ar(5ms, 300ms, gate) * 0.0 }
+| "a3*8" -> w
+| w -> out
+start one
+twin one
+play 30001
+swap two
+expect structural = 0
+play 40000
+expect loudest > 0.05
+expect same
+swap one
+expect structural = 0
+play 40000
+expect loudest > 0.05
+expect same
+
+# Every held note of a poly voice, and its noise; the new process stands first in
+# the file and the voice now goes through it.
+source pad
+| process v(note, gate) voices 4 { out = (saw(note) + noise(3)) * ar(5ms, 2s, gate) * 0.1 }
+| "<Am7 Dm7>" |> voicing -> v
+| v                      -> out
+source bus
+| process room(in: audio) { out = in }
+| process v(note, gate) voices 4 { out = (saw(note) + noise(3)) * ar(5ms, 2s, gate) * 0.1 }
+| "<Am7 Dm7>" |> voicing -> v
+| v                      -> room
+| room                   -> out
+start pad
+twin pad
+play 30001
+swap bus
+play 100000
+expect loudest > 0.05
+expect same
+swap pad
+play 100000
+expect loudest > 0.05
+expect same

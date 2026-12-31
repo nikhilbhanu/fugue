@@ -1,0 +1,24 @@
+// Krell: a voice that plays itself. When a note ends it draws a new pitch and a new length,
+// and starts the next. No pattern, no score. After a patch by Todd Barton.
+
+process krell() {
+    // the clock: one ramp a note, at a rate drawn when the note starts
+    feedback {
+        let ramp = phasor(1Hz * max(rate, 0.4))
+        let next = ramp < @1(ramp)
+        rate     = (rate, 0.15 + 2.5 * pow(abs(noise(1)), 3))[next]
+        pitch    = (pitch, round(6 + noise(2) * 6))[next]  // 0 to 12 whole tones
+        color    = (color, abs(noise(3)))[next]
+    }
+    hz  = 110Hz * pow(2, pitch / 6) |> smooth(30ms)  // sliding
+    env = pow(sin(3.1416 * ramp), 2) * (1 - 0.5 * ramp)
+    fm  = sine(hz * 1.41) * hz * 3 * color * env
+    x   = (sine(hz + fm) + 0.3 * tri(hz * 0.5) |> lpf(300Hz + 5kHz * env * color, 0.5)) * env
+    out = x * 0.16
+}
+process echo = fx.echo { repeats = 0.7 }
+process space = fx.space { tail = 0.9 }
+
+krell -> echo -> out
+krell -> space
+space -> out

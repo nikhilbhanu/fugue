@@ -1,0 +1,71 @@
+# The engine computes each node for a run of samples at a time, and a route
+# writes its knob on every sample. What a route may not touch, and what it
+# leaves behind, inside such a run. One sample at a time is the reference.
+blocks 128 1 77
+
+# A route into the `note` port bends the note, but the sample a note is struck
+# on is the note's. The key goes down on sample 24000. (A pattern's notes and a
+# bend of the same wire do not compile together.)
+source bend
+| process v(note, gate) { out = note }
+| 300Hz + saw_naive(100Hz) * 20Hz -> v.note
+| v                               -> out
+start bend
+arm v
+play 24000
+expect last > 279
+expect last < 321
+note 57 on
+play 1
+expect last = 220
+play 1
+expect last > 279
+play 40
+expect last > 279
+
+# A sum outside the knob's range is not taken: the knob keeps the last one
+# that was, here just under 1, until the ramp is back in range.
+source over
+| process v() {
+|     k   = param.lin(0.0, 1.0) 0.0
+|     out = k
+| }
+| 0.95 + saw_naive(100Hz) * 0.5 -> v.k
+| v                             -> out
+start over
+play 300
+expect last > 0.99
+expect last < 1.0000001
+play 100
+expect last < 1.0000001
+play 1000
+expect loudest < 1.0000001
+
+# A knob no node reads still shows what its route last wrote.
+source unread
+| process v() {
+|     k   = param.lin(0.0, 1.0) 0.0
+|     out = 0.5
+| }
+| "0.25 0.75" -> v.k
+| v           -> out
+start unread
+play 48100
+expect knob v.k = 0.75
+
+# A swap that fades renders the swap block twice. The old engine struck a3 in
+# it, on sample 26915, and the edit took a3 out: the new engine carries the
+# note, and starts it on that sample.
+source struck
+| tempo = 107bpm
+| process v(note, gate) voices 2 { out = note }
+| "~ a3 ~ ~" -> v
+| v          -> out
+edit unstruck struck a3 => ~
+start struck
+play 26880
+swap unstruck fade
+play 36
+expect last = 220
+play 200
+expect last = 220

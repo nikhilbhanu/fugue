@@ -1,0 +1,13 @@
+// A chorus: a second copy of the sound, always a little late and out of tune, for width and shine.
+
+process chorus(in: audio) {
+    rate  = param.log(0.05Hz, 5Hz) 0.5Hz |> smooth(20ms)
+    depth = param.lin(0ms, 8ms)    2ms   |> smooth(20ms)
+    time  = param.log(3ms, 20ms)   8ms   |> smooth(20ms)  // how late: short is hollow, long is loose
+    mix   = param.lin(0.0, 1.0)    0.5   |> smooth(10ms)
+    level = param.lin(0.0, 2.0)    1.0   |> smooth(150ms)
+
+    out = (in * (1.0 - mix) + (in |> delay(time + depth * sine(rate))) * mix) * level
+}
+
+live -> chorus -> out

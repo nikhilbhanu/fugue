@@ -1,0 +1,243 @@
+# Which stages keep their sound when a line is edited (docs/DESIGN.md, "Hot-swap
+# DSP state migration"): a stage is its number among its kind, counted along
+# the line from the source.
+
+# A stage put on the end. A tremolo that starts finds the phase it would have
+# had from the top, so the twin has played the edited source all along.
+source dry
+| process v() { out = saw(110Hz) |> lpf(800Hz, 0.7) }
+| v -> out
+edit wet dry 0.7) => 0.7) |> tremolo(3Hz, 0.8)
+start dry
+twin wet
+play 5000
+expect differs
+swap wet
+expect structural = 0
+play 5000
+expect loudest > 0.05
+expect same
+# And taken off again.
+start wet
+twin dry
+play 5000
+swap dry
+play 5000
+expect same
+
+# One put in the middle, taken out, and moved: the oscillator and the filter
+# before it and the echo behind it go on. (A depth of 0 is a gain of 1.)
+source echo
+| process v() { out = saw(110Hz) |> lpf(800Hz, 0.7) |> delay_fb(173ms, 0.5) }
+| v -> out
+edit through echo 0.7) => 0.7) |> tremolo(3Hz, 0.0)
+edit heard echo 0.7) => 0.7) |> tremolo(3Hz, 0.8)
+edit moved through 0.7) |> tremolo(3Hz, 0.0) |> delay_fb(173ms, 0.5) => 0.7) |> delay_fb(173ms, 0.5) |> tremolo(3Hz, 0.0)
+start echo
+twin echo
+play 20001
+swap through
+expect structural = 0
+play 20001
+expect same
+swap moved
+play 20001
+expect same
+swap echo
+expect structural = 0
+play 20001
+expect loudest > 0.05
+expect same
+# The one in the middle does play.
+swap heard
+play 20001
+expect differs
+
+# Operators are on the line too: a level behind it or in front, an envelope.
+edit level echo out = saw(110Hz) |> lpf(800Hz, 0.7) |> delay_fb(173ms, 0.5) => out = 0.5 * (saw(110Hz) |> lpf(800Hz, 0.7) |> delay_fb(173ms, 0.5)) * 2.0
+start echo
+twin echo
+play 20001
+swap level
+play 20001
+expect loudest > 0.05
+expect same
+
+# Three alike: a hit is in the first of two delays, then in the second, when a
+# third is put behind them. It comes out after all three.
+source two
+| process v(gate) { out = ar(0.01ms, 0.01ms, gate) |> delay(100ms) |> delay(100ms) }
+| "1 ~ ~ ~" -> v
+| v         -> out
+edit three two delay(100ms) } => delay(100ms) |> delay(100ms) }
+start two
+twin three
+to 2400
+swap three
+to 14390
+expect loudest = 0
+to 20000
+expect loudest > 0.5
+expect same
+start two
+twin three
+to 7200
+swap three
+to 20000
+expect loudest > 0.5
+expect same
+
+# A side of a sum is a line of its own: a stage on one leaves the other alone,
+# and so does a level.
+source sum
+| process v() { out = (saw(110Hz) |> lpf(800Hz, 0.7)) + (square(55Hz) |> lpf(300Hz, 0.7)) }
+| v -> out
+edit more sum lpf(300Hz, 0.7) => lpf(300Hz, 0.7) |> smooth(0s)
+edit scaled more lpf(800Hz, 0.7)) => lpf(800Hz, 0.7)) * 1.0
+start sum
+twin sum
+play 5000
+swap more
+play 5000
+expect same
+swap scaled
+play 5000
+expect loudest > 0.05
+expect same
+
+# The lanes of a bank: each goes on, through a stage behind them all, one put in
+# each (the smoothing outside is not theirs), and one lane more.
+source bank
+| process v() { out = sum(par(i, 3, saw(110Hz * (i + 1)) * (2.5 > i))) |> smooth(1ms) }
+| v -> out
+edit behind bank smooth(1ms) => smooth(1ms) |> tremolo(3Hz, 0.0)
+edit inside behind (2.5 > i) => (2.5 > i) |> smooth(0s)
+edit wider inside par(i, 3 => par(i, 4
+start bank
+twin bank
+play 5000
+swap behind
+play 5000
+expect same
+swap inside
+play 5000
+expect same
+swap wider
+play 5000
+expect loudest > 0.05
+expect same
+source lanes
+| process v(gate) {
+|     hit   = ar(0.01ms, 0.01ms, gate)
+|     lines = hit |> fan(3) |> delay([100ms, 200ms, 300ms])
+|     out   = sum(lines)
+| }
+| "1 ~ ~ ~" -> v
+| v         -> out
+edit longer lanes 300ms]) => 300ms]) |> delay([10ms, 20ms, 30ms])
+start lanes
+twin longer
+to 2400
+swap longer
+to 20000
+expect loudest > 0.5
+expect same
+
+# Both sides of a stereo pair.
+source pair
+| process v() { out = (saw(110Hz) |> lpf(800Hz, 0.7), square(55Hz)) }
+| v -> out
+edit after pair , square(55Hz)) => , square(55Hz)) |> tremolo(3Hz, 0.8)
+start pair
+twin after
+play 5000
+swap after
+play 5000
+expect loudest > 0.05
+expect same
+
+# In a loop: what goes round goes on when the loop gets a stage, and when it gets
+# a second wire.
+source loop
+| process v(gate) {
+|     feedback y = (ar(1ms, 50ms, gate) + y * 0.7) |> delay(100ms)
+|     out = y
+| }
+| "1 ~ ~ ~" -> v
+| v         -> out
+edit round loop delay(100ms) => delay(100ms) |> tremolo(3Hz, 0.0)
+source wires
+| process v(gate) {
+|     feedback {
+|         y = (ar(1ms, 50ms, gate) + y * 0.7) |> delay(100ms)
+|         z = y + z * 0.5
+|     }
+|     out = y
+| }
+| "1 ~ ~ ~" -> v
+| v         -> out
+start loop
+twin loop
+play 30001
+swap round
+play 10000
+expect loudest > 0.05
+expect same
+swap wires
+play 10000
+expect loudest > 0.01
+expect same
+
+# Every held note of a poly voice.
+source chord
+| process pad(note, gate) voices 4 { out = (saw(note) |> lpf(1200Hz, 0.7)) * ar(5ms, 2s, gate) * 0.1 }
+| "<Am7 Dm7>" |> voicing -> pad
+| pad                    -> out
+edit moving chord * 0.1 => * 0.1 |> tremolo(3Hz, 0.8)
+start chord
+twin moving
+play 30001
+expect differs
+swap moving
+expect structural = 0
+play 100000
+expect loudest > 0.05
+expect same
+
+# A signal of the score: an amount put around the sine leaves it where it was.
+source lfo
+| process v() {
+|     k   = param.lin(-1, 1) 0
+|     out = k
+| }
+| sine(3Hz) -> v.k
+| v         -> out
+edit less lfo sine(3Hz) => 0.5 + sine(3Hz) * 0.5
+start lfo
+twin less
+play 5000
+swap less
+play 5000
+expect same
+
+# How a line is laid out is not part of it: broken, commented and with a stage
+# more is the stage more.
+source laid
+| process v() {
+|     out = saw(110Hz)  // the source
+|         |> lpf(800Hz, 0.7)
+|         |> tremolo(3Hz, 0.8)
+| }
+| v -> out
+edit messy laid |> lpf(800Hz, 0.7) => |>   lpf( 800Hz,/* a filter */0.7 )
+start dry
+twin wet
+play 5000
+swap messy
+play 5000
+expect same
+swap laid
+expect structural = 1
+play 5000
+expect loudest > 0.05
+expect same

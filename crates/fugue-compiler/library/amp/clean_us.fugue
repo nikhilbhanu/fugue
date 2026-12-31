@@ -1,0 +1,28 @@
+// A clean American combo, without its speaker: deep lows, a scooped middle and glassy treble.
+//
+// One triode, three tone filters that share their parts, a volume, a second triode, and a power
+// stage whose supply gives way under a loud chord. Modelled on the published circuit of a clean
+// valve combo as far as `preamp` (fugue's NOTICE.md); the last two lines are a plain soft limit.
+// Put a `cab.` after it. 1.0 in is 1 V.
+
+process clean_us(in: audio) {
+    volume = param.lin(0, 1) 0.5 |> smooth(20ms)
+    treble = param.lin(0, 1) 0.5 |> smooth(200ms)
+    bass   = param.lin(0, 1) 0.5 |> smooth(100ms)
+    level  = param.lin(0, 1) 0.5 |> smooth(150ms)
+
+    first  = in |> up |> tape_sat(0.44, 0.25) |> down
+    // The bass knob is a share of the lows, and the smaller the share the higher up it reaches.
+    share  = bass * bass * bass / (bass * bass * bass + 0.37)
+    low    = first * 0.12 + rc_low(first, 51Hz / max(share, 0.01)) * share
+    tone   = low + rc_high(first - low, 2kHz) * treble * 1.3
+    // Turned down, a small capacitor across the volume keeps the treble.
+    loud   = volume * volume * volume
+    grid   = (tone + rc_high(tone, 5.8kHz) * (1.9 - 4.9 * loud)) * loud
+    preamp = grid * 28 |> up |> tape_sat(1, 0.12) |> down
+
+    push = preamp * 8
+    out  = (push / (1 + 0.4 * (push |> env_follow(80ms))) |> diodes(1)) * level
+}
+
+live -> clean_us -> out

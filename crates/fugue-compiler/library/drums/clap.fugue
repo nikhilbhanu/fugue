@@ -1,0 +1,66 @@
+// A handclap, from one dry pair of hands to a few people in a room: bursts of noise and their ring.
+//
+// The hands strike `claps` times, `spread` apart; `loose` makes that uneven, as people are. `burst`
+// is how long one clap is, and `snap` how far it stands over the ring, which dies in `decay`.
+//
+// As it starts it is a few people close together. Other claps: the first and the last are set by
+// hand, the others found by fitting the knobs to recordings (listed in fugue's NOTICE.md):
+//
+//   drums.clap { spread = 10ms; loose = 0; burst = 11ms; snap = 0; decay = 95ms; color = 900Hz; q = 0.3; cutoff = 150Hz; tone = 0.6; damp = 0; drive = 5; level = 0.067 }  // a machine's clap, dense and flat out
+//   drums.clap { claps = 1; burst = 3.4ms; snap = 0.74; decay = 130ms; color = 1.3kHz; q = 0.75; cutoff = 100Hz; tone = 0.75; damp = 0.21; level = 0.54 }  // one pair of hands, tight and dry
+//   drums.clap { claps = 1; burst = 7.9ms; snap = 0.39; decay = 510ms; color = 840Hz; q = 0.25; cutoff = 360Hz; tone = 0.53; damp = 0.17; level = 0.4 }  // one pair of hands, loud in a room
+//   drums.clap { claps = 2; spread = 6.7ms; loose = 0; burst = 2.7ms; snap = 0.37; decay = 480ms; color = 400Hz; q = 0.37; cutoff = 100Hz; tone = 0.46; damp = 0.16; level = 0.43 }  // cupped hands, soft
+//   drums.clap { claps = 1; burst = 16ms; snap = 0.35; decay = 520ms; color = 300Hz; q = 0.53; cutoff = 1.2kHz; tone = 0.44; damp = 0.09; level = 0.6 }  // fingers on a palm
+//   drums.clap { spread = 14ms; loose = 0.59; burst = 3.4ms; snap = 0.5; decay = 290ms; color = 1.2kHz; q = 0.4; cutoff = 110Hz; tone = 0.77; damp = 0.27; level = 0.37 }  // more people, further apart
+//   drums.clap { spread = 10ms; loose = 0; burst = 11ms; snap = 0.35; decay = 320ms; color = 1.1kHz; q = 0.6; cutoff = 500Hz; tone = 0.6; damp = 0.05; level = 0.17 }  // an electronic clap
+
+process clap(trig, vel) {
+    claps  = param.step(1, 4)       4
+    spread = param.log(3ms, 40ms)   12ms   |> smooth(10ms)
+    loose  = param.lin(0, 1)        1      |> smooth(10ms)
+    burst  = param.log(1ms, 30ms)   5.2ms
+    snap   = param.lin(0, 1)        0.51   |> smooth(10ms)
+    decay  = param.log(20ms, 2s)    280ms
+    color  = param.log(300Hz, 6kHz) 1.1kHz |> smooth(30ms)
+    q      = param.lin(0, 1)        0.44   |> smooth(10ms)
+    cutoff = param.log(100Hz, 4kHz) 210Hz  |> smooth(10ms)
+    tone   = param.lin(0, 1)        0.79   |> smooth(30ms)
+    damp   = param.lin(0, 1)        0.3    |> smooth(30ms)
+    drive  = param.lin(0.5, 8)      0.5    |> smooth(150ms)
+    level  = param.lin(0, 0.6)      0.38   |> smooth(10ms)
+
+    // Seconds since the strike, off an envelope that takes one to fall to a hundredth. The strike
+    // also takes `claps` and `burst` as they stand.
+    clock = adsr(0s, 1s, 0, 1s, 0, trig)
+    since = -ln(max(clock, 0.0001)) / 4.6052
+    feedback at = at + ((claps, burst / 1s) - at) * (clock >= 1)
+    each  = at[1] * 1s
+
+    // The strike is the first clap. The others come `spread` apart, `loose` moves each by its share
+    // of that and makes it as much softer, and each starts `next` again.
+    late  = [1.35, 1.7, 3.25]
+    here  = par(i, 3, (since > spread / 1s * lerp(i + 1, late[i], loose)) * (at[0] > i + 1.5))
+    count = here[0] + here[1] + here[2]
+    first = adsr(0s, each, 0, each, 0, trig) * (1 - loose * 0.7 * (at[0] > 1.5))
+    next  = adsr(0s, each, 0, each, 0, (count - @1(count) > 0.5) * (since < 1))
+    hands = max(first, next * (1 - loose * (here[1] * 0.4 - here[2] * 0.2)))
+
+    // The ring of the hands and of the room, darker as it goes when `damp` is up.
+    ring   = adsr(0s, decay, 0, decay, 0, trig)
+    hiss   = noise(6182373)
+    struck = hiss * abs(hiss) * 2 * (hands + ring * pow(10, -2 * snap))
+    bright = tone - damp * min(since * 2s / decay, 4)
+
+    // Everything between `cutoff` and `tone`, and a hump at `color` that `q` makes narrow.
+    wide = struck |> hpf(cutoff, 0.7) |> lpf(2kHz * pow(10, bright), 1.6)
+    hump = wide |> bpf(color, 0.5 * pow(12, q))
+
+    // A strike holds its own `vel`, so a drum that rings keeps it under the next one. What still rang
+    // at the old one is let go over 8 ms. `level` is the fader over all of it.
+    dry = tanh(wide * (1 - q) + hump * 4, drive)
+    go  = adsr(0s, 8ms, 0, 8ms, 0, trig)
+    feedback rest = rest + (@1(dry) * (@1(vel) - vel) - rest) * (go >= 1)
+    out = (dry * vel + rest * go) * level
+}
+
+"~ 1 ~ 1" -> clap -> out

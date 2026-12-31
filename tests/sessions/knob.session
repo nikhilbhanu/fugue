@@ -1,0 +1,45 @@
+# A hand's knob sets off on the next sample, in a straight line of L samples, and its
+# smoother follows that line from where it was: a 50 ms glide (2400 samples) is one pole of
+# c = 100^(-1 / 2400). L is the time since the knob's last value, 10 to 20 ms: 480 samples for
+# the first, which comes 256 after the start, and 960 for the second. The figures are that recursion's.
+source glide
+| process v() {
+|     k   = param.lin(0.0, 1.0) 0.0 |> smooth(50ms)
+|     out = k
+| }
+| v -> out
+start glide
+play 256
+expect last = 0
+knob v.k 1
+expect knob v.k = 0
+play 1
+expect last ~ 0.0000039937 0.0000001
+play 127
+expect knob v.k ~ 0.0304504 0.00001
+play 1072
+expect knob v.k ~ 0.8360065 0.00001
+# Turned back mid-glide: from here, not from either end.
+knob v.k 0.2
+play 1
+expect last ~ 0.8363192 0.00001
+play 2399
+expect knob v.k ~ 0.2213971 0.0001
+
+# No smoother: the line itself, 480 samples of it, which ends on the value to the bit.
+source plain
+| process v() {
+|     k   = param.lin(0.0, 1.0) 0.25
+|     out = k
+| }
+| v -> out
+start plain
+play 100
+knob v.k 0.75
+play 1
+expect last ~ 0.2510417 0.0000001
+play 478
+expect last < 0.75
+play 1
+expect last = 0.75
+expect knob v.k = 0.75

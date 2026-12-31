@@ -1,0 +1,20 @@
+// A 1x12 guitar cabinet, for a clean combo: a bump at 120 Hz and a bite at 3 kHz.
+//
+// Four filters against a cabinet that others measured (fugue's NOTICE.md); over 5 kHz a guitar
+// speaker gives nothing. `bright` slides that edge up or down.
+
+process open_112(in: audio) {
+    bright = param.lin(0, 1) 0.5 |> smooth(20ms)
+    level  = param.lin(0, 1) 0.5 |> smooth(150ms)
+
+    // Half way is the speaker as measured.
+    top = pow(2, bright - 0.5)
+    out = (in
+           |> hpf(90Hz, 1.7)
+           |> peak(180Hz, 7.5dB, 0.5)
+           |> lpf(3.2kHz * top, 3.8)
+           |> lpf(5.2kHz * top, 4))
+        * level
+}
+
+live -> open_112 -> out

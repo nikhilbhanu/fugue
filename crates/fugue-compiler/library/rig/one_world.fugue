@@ -1,0 +1,38 @@
+// A clean amp that shimmers an octave up, into a long dark hall, with a slow chorus.
+
+// Knobs: `trim` (match your pickup), `volume` (how hard the amp is driven), `level`.
+// Its pitch shifter was written from published descriptions (fugue's NOTICE.md).
+
+process one_world(in: audio) {
+    trim   = param.lin(0.0, 4.0) 1.0 |> smooth(20ms)
+    raw    = (in |> hpf(70Hz, 0.7)) * trim
+    // ── amp: a clean amp-and-speaker sketch, so the effect is fed an amp and not a bare pickup ──
+    volume = param.lin(0.5, 10.0) 2.0 |> smooth(20ms)
+    pre    = ((raw * volume * 2.0) |> tape_sat(0.8, 0.3)) |> hpf(100Hz, 0.5)
+    boost  = pre |> peak(480Hz, -6dB, 0.6) |> peak(3kHz, 4dB, 0.7)
+    power  = (boost * 1.2) |> tanh(1.3)
+    x      = (power
+              |> peak(90Hz, 5dB, 2.0)
+              |> hpf(87Hz, 0.5)
+              |> peak(1506Hz, -6.6dB, 4.0)
+              |> peak(2279Hz, 7.2dB, 4.0)
+              |> peak(4680Hz, 8.3dB, 1.92)
+              |> lpf(3517Hz, 1.31)
+              |> lpf(6052Hz, 0.5)) * 0.5
+    // octave-up shimmer (two-tap shifter, 50 ms window) into a long dark hall, slow chorus
+    s1     = phasor(20Hz)
+    sq     = s1 + 0.5
+    s2     = sq - (sq >= 1.0)
+    octup  = (x |> delay(50ms * (1.0 - s1) + 1ms)) * sin(s1 * 3.14159265) * sin(s1 * 3.14159265)
+        + (x |> delay(50ms * (1.0 - s2) + 1ms)) * sin(s2 * 3.14159265) * sin(s2 * 3.14159265)
+    shim   = (x + octup * 0.5) |> hpf(200Hz, 0.7)
+    hall   = shim |> fdn8(4.0, 3.5kHz, 0.93)
+    chl    = x |> delay(12ms + 3ms * sine(0.21Hz))
+    chr    = x |> delay(12ms - 3ms * sine(0.21Hz))
+    left   = x * 0.6 + chl * 0.4 + hall * 0.9
+    right  = x * 0.6 + chr * 0.4 + (hall |> delay(23ms)) * 0.9
+    level  = param.lin(0.0, 1.0) 0.334 |> smooth(150ms)
+    out    = (left * level, right * level)
+}
+
+live -> one_world -> out

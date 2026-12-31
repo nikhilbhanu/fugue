@@ -1,0 +1,26 @@
+// A warm, simple chord pad: detuned saws and a sub through a soft filter and a chorus.
+
+process pad(note, gate, trig, vel) voices 6 {
+    cutoff  = param.log(300Hz, 6kHz) 1.1kHz |> smooth(60ms)
+    chorus  = param.lin(0.0, 1.0)    0.4    |> smooth(20ms)  // how far the chorus swings
+    attack  = param.log(1ms, 8s)     60ms
+    release = param.log(20ms, 10s)   1.4s
+    level   = param.lin(0.0, 0.9)    0.4    |> smooth(50ms)
+
+    p1   = saw(note * 0.997)
+    p2   = saw(note * 1.003)
+    psub = saw(note * 0.5) * 0.6
+    octv = sine(note * 2.0) * 0.3
+    raw  = (p1 + p2) * 0.17 + psub * 0.17 + octv * 0.10
+    tone = raw |> lpf(cutoff, 0.5) |> tanh(1.4)
+    wide = tone |> chorus(0.5Hz, chorus)
+
+    // Each note holds the `vel` it was struck with. What still rang at the old one is let go over 8 ms.
+    // `level` is the fader over all of it.
+    dry = wide * adsr(attack, 1200ms, 0.6, release, gate, trig)
+    go  = adsr(0s, 8ms, 0, 8ms, 0, trig)
+    feedback rest = rest + (@1(dry) * (@1(vel) - vel) - rest) * (go >= 1)
+    out = (dry * vel + rest * go) * level
+}
+
+"<Cm9 Abmaj9 Ebmaj9 Fm11>" |> voicing -> pad -> out

@@ -1,0 +1,50 @@
+# Each voice of a poly process has a noise of its own. Four voices of
+# 0.1 * noise(1), an rms of 0.0577 each, struck together: 0.1155 rms apart, and
+# 0.231 if they were one stream four times.
+source chord
+| process v(note, gate) voices 4 { out = noise(1) * 0.1 + 0.0 * note / 1Hz }
+| "Cmaj7" |> voicing -> v
+| v                  -> out
+edit pink chord noise(1) => noise_pink(1)
+edit silent chord noise(1) => noise(0)
+start chord
+play 90000
+expect rms out ~ 0.1155 0.002
+start pink
+play 90000
+expect rms out < 0.05
+start silent
+play 90000
+expect loudest = 0
+
+# The first voice's is the one a mono process has, the written seed's: struck one
+# note at a time and given time to fall silent, only the first voice sounds.
+source mono
+| process v(note, gate) { out = noise(1) * ar(1ms, 5ms, gate) * 0.1 + 0.0 * note / 1Hz }
+| "c3" -> v
+| v    -> out
+edit poly mono gate) { => gate) voices 4 {
+start mono
+twin poly
+play 90000
+expect loudest > 0.09
+expect same
+
+# So has each string of a poly process. Four struck together on one pitch are four
+# strings, not one four times as loud: 0.0231 rms where
+# one alone is 0.0098 (0.0392 if their noise was one).
+source strings
+| tempo = 60bpm
+| process s(note, trig) voices 4 { out = karplus(220Hz, 0.996, trig) * 0.1 + 0.0 * note / 1Hz }
+| "Cmaj7" |> voicing |> slow(2) -> s
+| s                             -> out
+edit one strings "Cmaj7" |> voicing => "c3"
+edit mono one trig) voices 4 { => trig) {
+start strings
+play 48000
+expect rms out ~ 0.0231 0.0005
+start one
+twin mono
+play 48000
+expect rms out ~ 0.0098 0.0002
+expect same

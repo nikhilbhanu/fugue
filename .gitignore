@@ -1,0 +1,28 @@
+/target
+/.claude/settings.local.json
+/.claude/worktrees/
+/.claude/scheduled_tasks.lock
+/third_party
+
+# Playwright playground-test harness — installed deps + run artefacts.
+/tests/playground/node_modules
+/tests/playground/test-results
+
+# Node deps wherever they land.
+node_modules/
+
+# insta pending-snapshot files (accept via INSTA_UPDATE=always).
+*.snap.new
+
+# Haskell Tidal oracle build artifacts (the harness source + goldens are committed)
+crates/fugue-pattern/oracle/tidal/dist-newstyle/
+
+# Python bytecode.
+__pycache__/
+
+
+# macOS Finder metadata.
+.DS_Store
+
+# The emulated engine's build (scripts/lab/device).
+/scripts/lab/device/target/

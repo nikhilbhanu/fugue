@@ -1,0 +1,98 @@
+// The functions that ship as text (docs/SPEC.md §3). No file may take one of these names.
+// The line above each is what the cheat sheet says of it. This is not a `.fugue` file, for
+// each of those in this folder is a piece that plays.
+
+// `x` held between `lo` and `hi`; if they cross, `lo` wins
+clamp(x, lo, hi) = max(min(x, hi), lo)
+
+// from `a` to `b` as `t` goes from 0 to 1, and held there
+lerp(a, b, t) {
+    u   = min(max(t, 0), 1)
+    out = a * (1 - u) + b * u
+}
+
+// what is left of `a` after whole `b`s: never negative for a positive `b`, so -1 becomes 11 in 12
+mod(a, b) {
+    // `a / b` is rounded, so a hair beside a whole number of `b`s `left` can be `b` or on the wrong side of 0
+    left   = a - b * floor(a / b)
+    inside = (left >= -left) * (left < b) + (left <= -left) * (left > b)
+    out    = clamp(left, min(b, -b), max(b, -b)) * inside
+}
+
+// how far `x` is above the whole number below it
+fract(x) = x - floor(x)
+
+// the next whole number up
+ceil(x) = -floor(-x)
+
+// -1, 0 or 1
+sign(x) = (x > -x) - (x < -x)
+
+// the nearest whole number, a half going away from 0
+round(x) {
+    size  = abs(x)
+    whole = floor(size)
+    out   = (whole + (size - whole >= 0.5)) * sign(x)
+}
+
+// `x` as it was when `t` last rose past 0.5, and 0 before that: `latch(noise(3), trig)` is a new number for each note
+latch(x, t) {
+    struck = (t > 0.5) * (@1(t) <= 0.5)
+    feedback held = (held, x)[struck]
+    out = held
+}
+
+// `x + g * (x |> delay(t))`, `g` held between -1 and 1
+comb_ff(x, t, g) = x + clamp(g, -1, 1) * (x |> delay(t))
+
+// `x` on a grid of that many bits, 1 to 24
+bit_crush(x, bits) {
+    steps = max(pow(2, floor(clamp(bits, 1, 24)) - 1) - 1, 1)
+    out   = round(x * steps) / steps
+}
+
+// `x` through one resistor and one capacitor: what is under `fc`, falling 6 dB an octave above it
+rc_low(x, fc) = (x + (x |> allpass_fc(fc))) * 0.5
+
+// the rest of `x`: what is over `fc`, falling 6 dB an octave below it
+rc_high(x, fc) = (x - (x |> allpass_fc(fc))) * 0.5
+
+UP   = [[-0.005198, -0.062403, 0.567601, 0.567601, -0.062403, -0.005198],
+        [0.0, -0.073264, 0.461367, 0.661722, -0.037784, -0.01204],
+        [0.0, -0.069633, 0.349597, 0.736955, 0.0052, -0.022119],
+        [0.0, -0.060153, 0.242703, 0.784853, 0.066991, -0.034394],
+        [0.0, -0.047531, 0.146843, 0.801377, 0.146843, -0.047531],
+        [0.0, -0.034394, 0.066991, 0.784853, 0.242703, -0.060153],
+        [0.0, -0.022119, 0.0052, 0.736955, 0.349597, -0.069633],
+        [0.0, -0.01204, -0.037784, 0.661722, 0.461367, -0.073264]]
+DOWN = [[0.0, -0.00206, -0.003469, -0.004926, -0.006363, -0.007591, -0.008441, -0.008649],
+        [-0.008246, -0.001754, 0.004729, 0.01289, 0.022711, 0.033887, 0.046038, 0.058534],
+        [0.070796, 0.078949, 0.086127, 0.090707, 0.092262, 0.090707, 0.086127, 0.078949],
+        [0.070796, 0.058534, 0.046038, 0.033887, 0.022711, 0.01289, 0.004729, -0.001754],
+        [-0.008246, -0.008649, -0.008441, -0.007591, -0.006363, -0.004926, -0.003469, -0.00206]]
+
+// eight points of each sample of a mono `x`, for a clipper to work on: `x |> up |> tanh(9) |> down`
+up(x) = par(k, 6, @k(x)) |> mix(UP)
+
+// those eight back to one, the two together five samples late: the dry sound beside it is `@5(x)`
+down(xs) = sum(par(k, 5, sum(@k(xs) * DOWN[k])))
+
+// a mono `x` clipped soft, as by two diodes: never over `top`, antialiased, and as late as `down`
+diodes(x, top) {
+    // eight points a sample and, between each and the one before it, the mean of `u / sqrt(1 + u * u)`
+    u    = up(x / top)
+    was  = (u[1], u[2], u[3], u[4], u[5], u[6], u[7], @1(u[0]))
+    out  = down((u + was) / (sqrt(1 + u * u) + sqrt(1 + was * was))) * top
+}
+
+// a mono `x` cut flat at `low` and at `high`, antialiased, and as late as `down`
+rails(x, low, high) {
+    // the mean between points as in `diodes`: here what is past a rail comes off as a square
+    u     = up(x)
+    was   = (u[1], u[2], u[3], u[4], u[5], u[6], u[7], @1(u[0]))
+    over  = max(u - high, 0) + max(was - high, 0)
+    under = max(low - u, 0) + max(low - was, 0)
+    past  = over * over / (abs(u - high) + abs(was - high) + 1e-9)
+    short = under * under / (abs(u - low) + abs(was - low) + 1e-9)
+    out   = down(u + was - past + short) * 0.5
+}

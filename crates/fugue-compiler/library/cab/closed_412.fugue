@@ -1,0 +1,20 @@
+// A 4x12 guitar cabinet, for a loud amp: thick lows, a dip at 1 kHz, a hard top.
+//
+// Four filters against a cabinet that others measured (fugue's NOTICE.md); over 5 kHz a guitar
+// speaker gives nothing. `bright` slides that edge up or down.
+
+process closed_412(in: audio) {
+    bright = param.lin(0, 1) 0.5 |> smooth(20ms)
+    level  = param.lin(0, 1) 0.5 |> smooth(150ms)
+
+    // Half way is the speaker as measured.
+    top = pow(2, bright - 0.5)
+    out = (in
+           |> hpf(110Hz, 1.2)
+           |> peak(1kHz, -7.8dB, 0.5)
+           |> lpf(2.7kHz * top, 1.2)
+           |> lpf(5.4kHz * top, 3.5))
+        * level
+}
+
+live -> closed_412 -> out

@@ -1,0 +1,42 @@
+// Falling scale: one descending scale in four voices, each an octave lower and half as fast.
+// A mensuration canon, the plan of Pärt's Cantus. A bell tolls over it.
+
+tempo = 60bpm
+
+scale_down = "[7 _ 6] [5 _ 4] [3 _ 2] [1 _ 0]"
+
+strings(f, cut) = saw(f) + saw(f * 1.003) |> lpf(cut, 0.3)
+
+process high(note, gate) voices 2 {
+    out = strings(note, 2.4kHz) * ar(80ms, 500ms, gate) * 0.045
+}
+process mid(note, gate) voices 2 {
+    out = strings(note, 1.8kHz) * ar(120ms, 700ms, gate) * 0.05
+}
+process low(note, gate) voices 2 {
+    out = strings(note, 1.2kHz) * ar(200ms, 1s, gate) * 0.055
+}
+process deep(note, gate) voices 2 {
+    out = strings(note, 700Hz) * ar(300ms, 1.5s, gate) * 0.065
+}
+process bell(note, gate, trig) voices 3 {
+    out = sum(par(i, 6, sine(note * [0.5, 1, 1.19, 1.5, 2, 2.74][i])
+                  * adsr(2ms, 9s / (i + 1), 0, 9s / (i + 1), gate, trig))) * 0.025
+}
+process hall = fx.hall { tail = 0.9; level = 0.7 }
+
+scale_down |> scale("a4:minor")            -> high
+scale_down |> slow(2) |> scale("a3:minor") -> mid
+scale_down |> slow(4) |> scale("a2:minor") -> low
+scale_down |> slow(8) |> scale("a1:minor") -> deep
+"<a4 ~ a4 ~ ~>"                            -> bell
+
+high |> pan(0.5)  -> out
+mid  |> pan(-0.5) -> out
+low  |> pan(0.2)  -> out
+deep              -> out
+bell |> pan(-0.2) -> out
+high              -> hall
+mid               -> hall
+bell              -> hall
+hall              -> out

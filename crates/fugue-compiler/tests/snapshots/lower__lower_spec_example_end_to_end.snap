@@ -1,0 +1,401 @@
+---
+source: crates/fugue-compiler/tests/lower.rs
+expression: graph_snapshot(&p)
+---
+Graph {
+    nodes: [
+        Node {
+            id: NodeId(
+                0,
+            ),
+            identity: ContentHash(
+                [
+                    166,
+                    29,
+                    147,
+                    159,
+                    10,
+                    249,
+                    18,
+                    83,
+                ],
+            ),
+            op: Param {
+                name: "main.freq",
+            },
+            source: SourceLoc {
+                start: 330,
+                end: 334,
+            },
+        },
+        Node {
+            id: NodeId(
+                1,
+            ),
+            identity: ContentHash(
+                [
+                    107,
+                    12,
+                    6,
+                    71,
+                    90,
+                    195,
+                    40,
+                    227,
+                ],
+            ),
+            op: Stage {
+                name: "saw_naive",
+            },
+            source: SourceLoc {
+                start: 320,
+                end: 335,
+            },
+        },
+        Node {
+            id: NodeId(
+                2,
+            ),
+            identity: ContentHash(
+                [
+                    207,
+                    124,
+                    79,
+                    224,
+                    155,
+                    75,
+                    215,
+                    152,
+                ],
+            ),
+            op: Param {
+                name: "main.fc",
+            },
+            source: SourceLoc {
+                start: 363,
+                end: 365,
+            },
+        },
+        Node {
+            id: NodeId(
+                3,
+            ),
+            identity: ContentHash(
+                [
+                    58,
+                    103,
+                    22,
+                    30,
+                    3,
+                    71,
+                    7,
+                    90,
+                ],
+            ),
+            op: Param {
+                name: "main.q",
+            },
+            source: SourceLoc {
+                start: 367,
+                end: 368,
+            },
+        },
+        Node {
+            id: NodeId(
+                4,
+            ),
+            identity: ContentHash(
+                [
+                    69,
+                    172,
+                    20,
+                    234,
+                    65,
+                    136,
+                    153,
+                    229,
+                ],
+            ),
+            op: Stage {
+                name: "lpf",
+            },
+            source: SourceLoc {
+                start: 349,
+                end: 369,
+            },
+        },
+        Node {
+            id: NodeId(
+                5,
+            ),
+            identity: ContentHash(
+                [
+                    43,
+                    158,
+                    129,
+                    89,
+                    189,
+                    100,
+                    48,
+                    187,
+                ],
+            ),
+            op: Param {
+                name: "main.drive",
+            },
+            source: SourceLoc {
+                start: 398,
+                end: 403,
+            },
+        },
+        Node {
+            id: NodeId(
+                6,
+            ),
+            identity: ContentHash(
+                [
+                    62,
+                    36,
+                    73,
+                    97,
+                    250,
+                    221,
+                    94,
+                    46,
+                ],
+            ),
+            op: Stage {
+                name: "tanh",
+            },
+            source: SourceLoc {
+                start: 383,
+                end: 404,
+            },
+        },
+        Node {
+            id: NodeId(
+                7,
+            ),
+            identity: ContentHash(
+                [
+                    140,
+                    87,
+                    15,
+                    234,
+                    73,
+                    155,
+                    181,
+                    192,
+                ],
+            ),
+            op: Param {
+                name: "main.attack",
+            },
+            source: SourceLoc {
+                start: 421,
+                end: 427,
+            },
+        },
+        Node {
+            id: NodeId(
+                8,
+            ),
+            identity: ContentHash(
+                [
+                    29,
+                    203,
+                    160,
+                    193,
+                    178,
+                    16,
+                    74,
+                    201,
+                ],
+            ),
+            op: Param {
+                name: "main.release",
+            },
+            source: SourceLoc {
+                start: 429,
+                end: 436,
+            },
+        },
+        Node {
+            id: NodeId(
+                9,
+            ),
+            identity: ContentHash(
+                [
+                    91,
+                    113,
+                    211,
+                    174,
+                    237,
+                    204,
+                    180,
+                    15,
+                ],
+            ),
+            op: Param {
+                name: "main.gate",
+            },
+            source: SourceLoc {
+                start: 438,
+                end: 442,
+            },
+        },
+        Node {
+            id: NodeId(
+                10,
+            ),
+            identity: ContentHash(
+                [
+                    123,
+                    135,
+                    202,
+                    229,
+                    215,
+                    179,
+                    14,
+                    172,
+                ],
+            ),
+            op: Stage {
+                name: "ar",
+            },
+            source: SourceLoc {
+                start: 418,
+                end: 443,
+            },
+        },
+        Node {
+            id: NodeId(
+                11,
+            ),
+            identity: ContentHash(
+                [
+                    222,
+                    147,
+                    123,
+                    76,
+                    195,
+                    138,
+                    222,
+                    181,
+                ],
+            ),
+            op: Mul,
+            source: SourceLoc {
+                start: 457,
+                end: 468,
+            },
+        },
+    ],
+    edges: [
+        Edge {
+            from: NodeId(
+                0,
+            ),
+            to: NodeId(
+                1,
+            ),
+            port: 0,
+        },
+        Edge {
+            from: NodeId(
+                1,
+            ),
+            to: NodeId(
+                4,
+            ),
+            port: 0,
+        },
+        Edge {
+            from: NodeId(
+                2,
+            ),
+            to: NodeId(
+                4,
+            ),
+            port: 1,
+        },
+        Edge {
+            from: NodeId(
+                3,
+            ),
+            to: NodeId(
+                4,
+            ),
+            port: 2,
+        },
+        Edge {
+            from: NodeId(
+                4,
+            ),
+            to: NodeId(
+                6,
+            ),
+            port: 0,
+        },
+        Edge {
+            from: NodeId(
+                5,
+            ),
+            to: NodeId(
+                6,
+            ),
+            port: 1,
+        },
+        Edge {
+            from: NodeId(
+                7,
+            ),
+            to: NodeId(
+                10,
+            ),
+            port: 0,
+        },
+        Edge {
+            from: NodeId(
+                8,
+            ),
+            to: NodeId(
+                10,
+            ),
+            port: 1,
+        },
+        Edge {
+            from: NodeId(
+                9,
+            ),
+            to: NodeId(
+                10,
+            ),
+            port: 2,
+        },
+        Edge {
+            from: NodeId(
+                6,
+            ),
+            to: NodeId(
+                11,
+            ),
+            port: 0,
+        },
+        Edge {
+            from: NodeId(
+                10,
+            ),
+            to: NodeId(
+                11,
+            ),
+            port: 1,
+        },
+    ],
+    inputs: [],
+    outputs: [
+        NodeId(
+            11,
+        ),
+    ],
+}

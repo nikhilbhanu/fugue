@@ -1,0 +1,18 @@
+// A phaser: two notches that sweep slowly up and down, for keys, guitars and hats.
+
+process phaser(in: audio) {
+    rate  = param.log(0.05Hz, 5Hz) 0.4Hz |> smooth(20ms)
+    depth = param.lin(0.0, 0.9)    0.5   |> smooth(20ms)
+    freq  = param.log(200Hz, 4kHz) 800Hz |> smooth(150ms)  // the middle of the sweep
+    mix   = param.lin(0.0, 1.0)    0.5   |> smooth(10ms)   // deepest at 0.5
+    level = param.lin(0.0, 2.0)    1.0   |> smooth(150ms)
+
+    fc  = freq + freq * depth * sine(rate)
+    y1  = allpass_fc(in, fc)
+    y2  = allpass_fc(y1, fc)
+    y3  = allpass_fc(y2, fc)
+    y4  = allpass_fc(y3, fc)
+    out = (in * (1.0 - mix) + y4 * mix) * level
+}
+
+live -> phaser -> out

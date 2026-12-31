@@ -1,0 +1,22 @@
+// A hard distortion, from grit to a wall: a slow amplifier into diodes, then one filter.
+//
+// The more gain the amplifier is asked for, the less treble it can keep up with, so the peak it
+// clips slides down from 3.8 kHz to 450 Hz as `drive` goes up. Modelled on the published circuit of an
+// op-amp hard clipper (fugue's NOTICE.md), with `tone` turning the usual way: up is brighter. 1.0 in is 1 V.
+
+process op_amp_dist(in: audio) {
+    drive = param.lin(0, 1) 0.5  |> smooth(20ms)
+    tone  = param.lin(0, 1) 0.5  |> smooth(20ms)
+    level = param.lin(0, 1) 0.12 |> smooth(20ms)
+
+    turn = drive * drive * drive
+    lows = 1 + 178 * turn
+    gain = 1 + 2306 * turn
+    peak = min(3.8kHz, 21.5kHz / sqrt(gain))
+    q    = sqrt(gain) / (14 + lows / 14)
+    hot  = (in |> lpf(peak, q)) * lows + (in |> bpf(peak, q)) * gain * peak / 1540Hz
+    edge = hot |> diodes(0.7)
+    out  = rc_low(edge, 19kHz / (1 + 40 * pow(1 - tone, 3))) * level
+}
+
+live -> op_amp_dist -> out

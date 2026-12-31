@@ -1,0 +1,121 @@
+# A library item is a process like any other in a playing file, and its line is
+# where its knobs are kept.
+
+# Adding an item's line, and taking it out: the pad plays on as if nothing was
+# edited (the drum is silent, so what is heard is the pad alone).
+source pad
+| process v(note, gate) voices 4 {
+|     out = ((saw(note) + noise(3)) * ar(5ms, 2s, gate) * 0.1) |> delay_fb(173ms, 0.5)
+| }
+| "<Am7 Dm7>" |> voicing -> v
+| v                      -> out
+edit band pad "<Am7 => "<Am7
+| process kick = drums.kick { level = 0 }
+| "1*4" -> kick
+| kick -> out
+start pad
+twin pad
+play 30001
+swap band
+expect structural = 0
+play 60000
+expect loudest > 0.05
+expect same
+swap pad
+play 60000
+expect loudest > 0.05
+expect same
+
+# Each way of changing the braces (a knob added, a second one, one taken out at
+# the item's own default, one moved): every node carries, and the knob takes the
+# value written.
+source plain
+| // é: a character that is two bytes here and one in the page
+| process kick = drums.kick
+| process rig = rig.texas_blues { drive = 0.35; bass = 0.6 }
+| "1 ~ 1 1" -> kick -> rig -> out
+edit driven plain drums.kick => drums.kick { drive = 3 }
+edit longer driven drive = 3 } => drive = 3; decay = 300ms }
+edit back longer drive = 3; decay => decay
+edit moved back bass = 0.6 => bass = 0.2
+start plain
+play 9001
+expect knob kick.drive ~ 0.5 0.0001
+swap driven
+expect structural = 1
+play 30000
+expect knob kick.drive = 3
+swap longer
+expect structural = 1
+play 30000
+expect knob kick.drive = 3
+expect knob kick.decay ~ 0.3 0.0001
+swap back
+expect structural = 1
+play 30000
+expect knob kick.drive ~ 0.5 0.0001
+expect knob kick.decay ~ 0.3 0.0001
+swap moved
+expect structural = 1
+play 100
+expect knob rig.bass ~ 0.2 0.0001
+expect knob rig.drive ~ 0.35 0.0001
+
+# A brace edit does not restart the sound: the string and the amp ring on
+# through one that leaves every value where it was, bit for bit.
+edit respelled plain bass = 0.6 => bass = 0.60
+start plain
+twin plain
+play 30001
+swap respelled
+play 60000
+expect loudest > 0.01
+expect same
+
+# Another item on the same line starts from nothing and from its own defaults.
+# Both have a `level`, and the snare's starts at 0.3: the hand's 0.32 was on the kick's.
+source a
+| process k = drums.kick { level = 0.2 }
+| "1 ~ 1 1" -> k
+| k         -> out
+edit b a drums.kick { level = 0.2 } => drums.snare
+start a
+knob k.level 0.32
+play 26001
+expect loudest > 0.1
+swap b
+play 100
+expect knob k.level ~ 0.3 0.0001
+
+# Its envelope and oscillator are its own too: between strikes a long hat gives
+# way to a snare that has not been struck.
+source ringing
+| process k = drums.hat { decay = 600ms; level = 0.4 }
+| "1 ~ ~ ~" -> k
+| k         -> out
+edit unstruck ringing drums.hat { decay = 600ms; level = 0.4 } => drums.snare { decay = 600ms; level = 0.4 }
+start ringing
+play 4001
+expect loudest > 0.1
+swap unstruck
+play 20000
+expect loudest < 0.000001
+play 1c
+expect loudest > 0.1
+
+# The voice beside it is the same samples as with no swap.
+source a-quiet
+| process k = drums.kick { level = 0 }
+| process v(note, gate) { out = saw(note) * ar(5ms, 300ms, gate) * 0.2 }
+| "c3 e3 ~ g3" -> v
+| "1 ~ 1 1"    -> k
+| k            -> out
+| v            -> out
+edit b-quiet a-quiet drums.kick => drums.snare
+start a-quiet
+twin a-quiet
+play 30001
+swap b-quiet
+play 60000
+expect loudest > 0.05
+expect same

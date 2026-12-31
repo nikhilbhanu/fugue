@@ -1,0 +1,31 @@
+// A chiming British combo, without its speaker: thin lows, bright, and breaking up early.
+//
+// The lows are cut before the second triode, so it breaks up in the treble, and the tone filters
+// come after it and scoop the middle. Modelled on the published circuit of a treble-boost
+// valve combo as far as `preamp` (fugue's NOTICE.md); the last two lines are a plain soft limit.
+// Put a `cab.` after it. 1.0 in is 1 V.
+
+process chime_uk(in: audio) {
+    volume = param.lin(0, 1) 0.5 |> smooth(20ms)
+    treble = param.lin(0, 1) 0.5 |> smooth(100ms)
+    bass   = param.lin(0, 1) 0.5 |> smooth(20ms)
+    level  = param.lin(0, 1) 0.5 |> smooth(150ms)
+
+    first  = in |> up |> tape_sat(0.31, 0.29) |> down
+    // Turned down, a small capacitor across the volume keeps the treble.
+    loud   = volume * volume * volume
+    grid   = (rc_high(first, 220Hz) + rc_high(first, 10kHz) * (8 - 22 * loud)) * loud
+    second = grid * 64 |> up |> tape_sat(1, 0.25) |> down
+    // The bass knob is a share of the lows, and the smaller the share the higher up it reaches.
+    fat    = bass * bass * bass
+    share  = fat / (fat + 0.32)
+    low = second * 0.09 * (1 - fat) / (1.01 - fat) + rc_low(second, 73Hz / max(share, 0.01)) * share
+    shine  = treble * treble * treble
+    load   = 1 + 1.7 * shine
+    preamp = low / load + rc_high(second - low, 2.6kHz * load) * shine * 0.85
+
+    push = preamp * 8
+    out  = (push / (1 + 0.6 * (push |> env_follow(50ms))) |> diodes(1)) * level
+}
+
+live -> chime_uk -> out

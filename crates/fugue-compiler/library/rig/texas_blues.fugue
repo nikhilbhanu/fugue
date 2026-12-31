@@ -1,0 +1,149 @@
+// A mild overdrive pedal pushing a clean American-style combo to the edge of breakup: Texas blues.
+
+// Play single-note blues lines and double stops; the amp cleans up when you pick softly.
+// Knobs: `drive`, `tone`, `od_level` (the pedal; `od_on` bypasses it), `volume`,
+// `treble`/`bass`, `cable` (cable capacitance, pF: more is darker), `level`.
+// Its circuits are modelled on published ones (fugue's NOTICE.md).
+
+process texas_blues(in: audio) {
+    trim     = param.lin(0.0, 4.0)      1.0    |> smooth(20ms)
+    cable    = param.log(100.0, 3000.0) 600.0  |> smooth(20ms)
+    od_on    = param.step(0.0, 1.0)     1.0    |> smooth(20ms)
+    drive    = param.lin(0.0, 1.0)      0.2    |> smooth(20ms)
+    tone     = param.lin(0.0, 1.0)      0.5    |> smooth(20ms)
+    od_level = param.lin(0.0, 1.0)      0.8    |> smooth(20ms)
+    volume   = param.lin(1.0, 10.0)     5.0    |> smooth(20ms)
+    treble   = param.lin(0.0, 1.0)      0.5    |> smooth(20ms)
+    bass     = param.lin(0.0, 1.0)      0.5    |> smooth(100ms)
+    bright   = param.step(0.0, 1.0)     1.0    |> smooth(20ms)
+    level    = param.lin(0.0, 1.0)      0.0769 |> smooth(150ms)
+    pu_c     = 152.05 + cable
+    pu_w2    = 481818180000.0 / pu_c
+    pu_w     = sqrt(pu_w2)
+    pu_iq    = pu_w * (0.000000006 * pu_c + 0.000022) * 0.9433962
+    pu_cx    = trim * pu_w2 * 0.00000000062264173
+    pu_fc    = pu_w * 0.159155Hz
+    pu_q     = 1.0 / pu_iq
+    pu_x     = in |> hpf(40Hz, 0.7)
+    pu_out   = pu_cx * pu_x
+        + (trim - pu_cx) * (pu_x |> lpf(pu_fc, pu_q))
+        + (trim * pu_w * 0.00002245277 - pu_cx * pu_iq) * (pu_x |> bpf(pu_fc, pu_q))
+
+    // ── overdrive pedal: an op-amp soft clipper, its tone control and level ──
+    od_dd  = drive - 0.5
+    od_r2  = 51000.0 + 100000.0 * drive + 400000.0 * (od_dd + abs(od_dd))
+    od_A   = 0.415 - 0.115 * drive * drive
+    od_arm = ((pu_out - (pu_out |> onepole_lp(0.90987))) * od_r2 * 0.000223302)
+    od_u   = up(od_arm)
+    od_y   = od_u |> tanh(1.0 / od_A)
+    od_vo  = @5(pu_out) + down(od_y) * od_A
+    od_ra  = tone * 20000.0 + 0.02
+    od_p   = 1.0 / (220.0 + od_ra * (20000.04 - od_ra) * 0.00005)
+    od_q   = od_ra * od_p
+    od_pp  = 1854684.6 + 5000000.0 * od_p
+    od_kd  = 100998.84 + 183634340.0 * od_p - 4590.8563 * od_q
+    od_ia  = 1.0 / (od_pp + od_kd)
+    od_vo1 = @1(od_vo)
+    od_vo2 = @2(od_vo)
+    od_ff  = (91817.125 + 4590.8563 * od_q) * (od_vo - od_vo2)
+        + 4545454.5 * od_p * (od_vo + od_vo1 + od_vo1 + od_vo2)
+    od_a1  = 10000000.0 * od_p - 3709369.2
+    od_a2  = od_pp - od_kd
+    feedback {
+        od_t1 = (od_ff - od_a1 * od_t1 - od_a2 * od_t2) * od_ia
+        od_t2 = od_t1
+    }
+    od_ld = od_level - 0.5
+    od    = pu_out + od_on * (od_t1 * (0.196 * od_level + 0.784 * (od_ld + abs(od_ld))) - pu_out)
+
+    // ── first preamp stage and the tone stack (constants for 48 kHz) ──
+    st_in  = od |> tape_sat(0.5263, 0.255)
+    st_t   = exp(treble * 1.6946) * 0.225 - 0.225
+    st_l   = exp(bass * 4.3944) * 0.012475 - 0.010475
+    st_iv  = 2.0 / (10787.602 + 8297794.0 * st_l)
+    st_k1  = (1514.3248 + 2406.0 * st_l) * st_iv
+    st_k3  = 7115821.0 * st_l * st_iv
+    st_xs  = st_in * st_iv * (8.1066 * st_t - 43.468)
+    st_bx  = (902.20224 + 8473.2 * st_t + st_l * (717634.23 + 6497280.0 * st_t)) * st_xs
+    st_b3x = st_l * (1237082.1 + 12994560.0 * st_t) * st_xs
+    st_b1x = (192.2496 + 12.0 * st_t + 4812.0 * st_l) * st_xs
+    feedback {
+        st_s3     = st_s3 - st_iv * (st_bx + st_s1 + st_s2 + st_s3)
+        st_s2     = st_s2 + st_b1x - st_k1 * (st_bx + st_s1 + st_s2 + st_s3) + st_s3 + st_s3
+        st_s1     = st_k3 * (st_bx + st_s1 + st_s2 + st_s3) - st_b3x - st_s1
+        stack_out = st_bx + st_s1 + st_s2 + st_s3
+    }
+
+    // ── volume pot and bright cap, second preamp stage, mixer ──
+    amp_a   = exp(0.511686 * volume - 5.106806) - 0.010101
+    amp_ua  = 1.0 - amp_a
+    amp_aa  = amp_a * amp_ua
+    amp_vt2 = 1.26 / sqrt(1.0 + (261.74 + bright * 216.273) * amp_aa * amp_aa)
+    amp_vk  = (amp_vt2 - 1.0) / (amp_vt2 + 1.0)
+    feedback amp_vap = amp_vk * stack_out + @1(stack_out) - amp_vk * amp_vap
+    amp_v1b = ((stack_out + (bright * 2.256065 * amp_vt2 * amp_ua - 0.5) * (stack_out - amp_vap))
+               * amp_a)
+        |> tape_sat(0.5263, 0.255)
+    amp_c2  = amp_v1b - (amp_v1b |> onepole_lp(0.999699))
+    feedback amp_map = -0.242881 * amp_c2 + @1(amp_c2) + 0.242881 * amp_map
+    amp_v4b = (2.5121 * amp_map - 7.59001 * amp_c2) |> tape_sat(0.5263, 0.255)
+
+    // ── power stage: inverter, 6V6 pair, feedback; one Newton step ──
+    // (amp_v4b is the last preamp stage's output before its gain, -33.5736; the gain sits in the constants)
+    amp_v   = amp_v4b - (amp_v4b |> onepole_lp(0.9933659))
+    amp_ye  = (amp_v * -10.0202 |> tanh(1.0)) * 25.5502
+    amp_ee  = clamp(-782.964 * amp_v - 1.266 * amp_ye, -150.0, 150.0)
+    // the couplers' bias shift, one state for both (charged by grid current, drained by the 220k)
+    amp_ae  = abs(amp_ee) - 35.0
+    feedback amp_sh = amp_sh * 0.99893525 + (amp_ae - amp_sh + abs(amp_ae - amp_sh)) * 0.000513211
+    amp_fo  = -35.0 - amp_sh
+    amp_ay  = abs(amp_ye)
+    feedback amp_dI = amp_dI + (0.000694 * amp_ay * min(amp_ay, 10.3) - amp_dI) * 0.00182882
+    amp_w2  = 59.4657 - 39.9991 * amp_dI
+    amp_Ls  = 26.107 - 25.3075 * amp_dI
+    // grid conduction: above 0 V a grid follows the drive with slope 0.985879;
+    // the step's slope is both tubes' square-law slopes, less the conducting
+    // grid's (at most one conducts, and its tube then sits at about amp_w2)
+    // the map runs on eight points of each sample, which keeps its overtones from folding back
+    amp_vq  = up(amp_v)
+    amp_yq  = (amp_vq * -10.0202 |> tanh(1.0)) * 25.5502
+    amp_eq  = clamp(-782.964 * amp_vq - 1.266 * amp_yq, -150.0, 150.0)
+    amp_fa  = amp_fo + amp_eq
+    amp_fb  = amp_fo - amp_eq
+    amp_ta  = max(amp_w2 + amp_fa - 0.985879 * max(amp_fa, 0.0), 0.0)
+    amp_tb  = max(amp_w2 + amp_fb - 0.985879 * max(amp_fb, 0.0), 0.0)
+    amp_tt  = amp_ta + amp_tb
+    amp_gc  = clamp((abs(amp_eq) - 35.0 - amp_sh) * 0.2 + 0.5, 0.0, 1.0)
+    amp_pw  = amp_yq
+        - (amp_yq - 0.00570147 * (amp_ta - amp_tb) * amp_tt)
+            / (1.0 + 0.0144361 * (amp_tt - 0.985879 * amp_w2 * amp_gc))
+    amp_pwo = down(amp_pw)
+
+    // ── speaker load against the amp's output impedance, plate ceiling ──
+    // (the voice coil's rise above 6677 Hz is folded into the cabinet's
+    //  filters below, so it does not reach the ceiling)
+    amp_s1   = amp_pwo |> hpf(23.505Hz, 0.6748) |> peak(78.309Hz, 8.664dB, 3.488)
+    // the ceiling: linear to 0.256 of L, then a tanh of softness 0.562
+    amp_zz   = amp_s1 / amp_Ls
+    amp_zq   = up(amp_zz)
+    amp_zc   = clamp(amp_zq, -0.2564, 0.2564)
+    amp_zo   = amp_zc + 0.5617 * ((amp_zq - amp_zc) |> tanh(1.7804))
+    amp_ceil = down(amp_zo) * amp_Ls * 0.056665
+
+    // ── an open-back 1x12 cabinet ──
+    amp_ob  = amp_ceil - (amp_ceil |> onepole_lp(0.988289))
+    amp_c1  = amp_ob |> hpf(108Hz, 1.5)
+    amp_c2b = amp_c1 - 0.20973 * (amp_c1 |> bpf(467Hz, 2.1175))
+    amp_c3  = amp_c2b + 0.27735 * (amp_c2b |> bpf(2053Hz, 6.793))
+    amp_c4  = amp_c3 + 1.95387 * (amp_c3 |> bpf(3125.2Hz, 2.0617))
+    amp_cab = amp_c4 |> lpf(5402.8Hz, 0.7631) |> lpf(8388.5Hz, 1.266)
+    // room
+    feedback rm_ap = 0.6 * @330(rm_ap) - 0.6 * amp_cab + @331(amp_cab)
+    feedback {
+        rm_l = rm_ap + 0.4 * (@1102(rm_l) + @1103(rm_l))
+        rm_r = rm_ap + 0.4 * (@1380(rm_r) + @1381(rm_r))
+    }
+    out = (((amp_cab + 0.1 * rm_l) * level, (amp_cab + 0.1 * rm_r) * level) |> tanh(1.28)) * 0.78125
+}
+
+live -> texas_blues -> out

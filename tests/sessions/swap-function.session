@@ -1,0 +1,53 @@
+# The stages inside a function are named under the line that calls it
+# (docs/DESIGN.md, "Hot-swap DSP state migration"), so an edit to one function
+# leaves what another holds: here an echo that rings on.
+
+# One hit goes through `dirt` and round `echo`. The edit gives `dirt` a stage and
+# a call of its own, after the hit has passed it.
+source two
+| soft(x) = x |> tanh(1.5)
+| dirt(x, k) = x |> tanh(1 + k)
+| echo(x, t) {
+|     feedback y = x + (y |> delay(t)) * 0.8
+|     out = y
+| }
+| process v(gate) {
+|     hit = ar(0.1ms, 2ms, gate) |> dirt(2)
+|     out = hit |> echo(73ms)
+| }
+| "1 ~ ~ ~" -> v
+| v         -> out
+edit more two tanh(1 + k) => tanh(1 + k) |> lpf(2kHz, 0.7) |> soft
+start two
+twin two
+play 30000
+swap more
+play 40000
+expect loudest > 0.02
+expect same
+# It does play: the next hit is another.
+to 100000
+expect differs
+
+# An edit to the function that rings: its loop goes on through a stage put behind it.
+edit behind two out = y => out = y |> tremolo(3Hz, 0.0)
+start two
+twin two
+play 30000
+swap behind
+play 40000
+expect loudest > 0.02
+expect same
+
+# Two calls on one line are the first and the second. Another function put between
+# them leaves both.
+edit twice two echo(73ms) => echo(73ms) |> echo(31ms)
+edit between twice echo(73ms) => echo(73ms) |> level(1)
+| level(x, k) = x * k
+start twice
+twin twice
+play 30000
+swap between
+play 40000
+expect loudest > 0.02
+expect same

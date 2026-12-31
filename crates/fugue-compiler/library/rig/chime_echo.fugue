@@ -1,0 +1,134 @@
+// A chiming British combo on the edge of breakup with two crossing echoes: big ringing chords.
+
+// The delays are 352 ms on the left and 523 ms on the right. Play open chords and arpeggios.
+// Knobs: `volume`, `treble`/`bass`, `cut` (top-end cut), `echo`, `repeats`, `level`.
+// Its circuits are modelled on published ones (fugue's NOTICE.md).
+
+// Antialiasing for the clippers. UP makes eight points of each sample for a clipper to work on,
+// and DOWN filters its answers back to one, five samples late.
+UP   = [[-0.005198, -0.062403, 0.567601, 0.567601, -0.062403, -0.005198],
+        [0.0, -0.073264, 0.461367, 0.661722, -0.037784, -0.01204],
+        [0.0, -0.069633, 0.349597, 0.736955, 0.0052, -0.022119],
+        [0.0, -0.060153, 0.242703, 0.784853, 0.066991, -0.034394],
+        [0.0, -0.047531, 0.146843, 0.801377, 0.146843, -0.047531],
+        [0.0, -0.034394, 0.066991, 0.784853, 0.242703, -0.060153],
+        [0.0, -0.022119, 0.0052, 0.736955, 0.349597, -0.069633],
+        [0.0, -0.01204, -0.037784, 0.661722, 0.461367, -0.073264]]
+DOWN = [[0.0, -0.00206, -0.003469, -0.004926, -0.006363, -0.007591, -0.008441, -0.008649],
+        [-0.008246, -0.001754, 0.004729, 0.01289, 0.022711, 0.033887, 0.046038, 0.058534],
+        [0.070796, 0.078949, 0.086127, 0.090707, 0.092262, 0.090707, 0.086127, 0.078949],
+        [0.070796, 0.058534, 0.046038, 0.033887, 0.022711, 0.01289, 0.004729, -0.001754],
+        [-0.008246, -0.008649, -0.008441, -0.007591, -0.006363, -0.004926, -0.003469, -0.00206]]
+
+process chime_echo(in: audio) {
+    trim   = param.lin(0.0, 4.0) 1.0 |> smooth(20ms)
+    x      = (in |> hpf(70Hz, 0.7)) * trim
+    // ── amp: a chiming British combo with a treble-boost stage. No negative
+    //    feedback, so the speaker's impedance colours it and it breaks up early ───
+    volume = param.lin(0.0, 10.0) 3.0 |> smooth(100ms)
+    treble = param.lin(0.0, 1.0)  0.5 |> smooth(20ms)
+    bass   = param.lin(0.0, 1.0)  0.4 |> smooth(100ms)
+    cut    = param.lin(0.0, 1.0)  0.0 |> smooth(20ms)
+    // V1, the bright triode (plate volts); C3 500 pF into the volume pot,
+    // with its 100 pF from top to wiper (warped-tan divider, constants for 48 kHz)
+    a_v1   = (x |> tape_sat(0.50227, -0.22894)) * -160.8774
+    a_hp   = a_v1 - (a_v1 |> onepole_lp(0.937225))
+    a_a    = exp(0.460517 * volume) * 0.010101 - 0.010101
+    a_aa   = a_a - a_a * a_a
+    a_x1   = 0.19362 / max(1.0 - a_a, 0.0001)
+    a_x2   = 0.19362 / max(a_aa, 0.000001)
+    a_t1   = 1.26 * a_x1 / sqrt(a_x1 * a_x1 + 1.5876)
+    a_t2   = 1.26 * a_x2 / sqrt(a_x2 * a_x2 + 1.5876)
+    a_vk   = (a_t2 - 1.0) / (a_t2 + 1.0)
+    feedback a_ap = a_vk * a_hp + @1(a_hp) - a_vk * a_ap
+    a_R    = a_t2 / a_t1
+    a_w    = (a_hp * a_R - (a_hp + a_ap) * 0.5 * (a_R - 1.0)) * a_a * 0.77933
+    // treble-boost triode into the cathode follower
+    a_cf   = (a_w |> tape_sat(0.78449, -0.64894)) * -91.1443
+    // treble and bass: four fixed bands, gains that follow the knobs
+    a_t    = treble
+    a_l    = exp(4.60517 * bass) * 0.010101 - 0.010101
+    a_t2b  = a_t * a_t
+    a_l2   = a_l * a_l
+    a_l3   = a_l2 * a_l
+    a_cd   = a_cf - (a_cf |> onepole_lp(0.998692))
+    a_b1   = a_cd |> onepole_lp(0.983468)
+    a_b2   = a_cd |> onepole_lp(0.966148)
+    a_b3   = a_cd - (a_cd |> onepole_lp(0.500271))
+    a_st   = a_b1
+            * (0.143288 - 3.54345 * a_l + 4.13287 * a_l2 - 1.82599 * a_l3)
+            * (-0.736566 + 0.108386 * a_t + 0.393844 * a_t2b)
+        + a_b2
+            * (-0.147993 - 1.51981 * a_l + 6.46136 * a_l2 - 4.50614 * a_l3)
+            * (-0.489614 + 0.128918 * a_t + 0.180442 * a_t2b)
+        + a_b3
+            * (-0.540421 - 0.270239 * a_l + 0.71534 * a_l2 - 0.481235 * a_l3)
+            * (-0.00672479 + 0.333687 * a_t - 1.58697 * a_t2b)
+        + a_cd
+            * (-0.289409 + 0.451709 * a_l - 1.38723 * a_l2 + 1.2075 * a_l3)
+            * (-0.355456 - 0.0619135 * a_t + 0.321165 * a_t2b)
+    // phase inverter (one curve, both plates), then the cut across the grids
+    a_pi   = (a_st |> tanh(0.26023)) * -51.4546
+    a_u    = cut
+    a_gh   = 0.676618 + a_u * (0.530744 * a_u - 1.217168)
+    a_dg   = a_pi * a_gh
+        + (0.830189 - a_gh) * (a_pi |> onepole_lp(0.988966 + a_u * (0.0374492 * a_u - 0.0846124)))
+    // four EL84: grid current charges the .15 uF caps (a_sh), cathode bias
+    // and sag as one state (a_dk); Koren currents, one sample late
+    feedback {
+        a_qa = a_dg - a_sh - 10.5608 - a_dk
+        a_qb = -a_dg - a_sh - 10.5608 - a_dk
+        a_ga = 0.5 * (a_qa - sqrt(a_qa * a_qa + 0.25))
+        a_gb = 0.5 * (a_qb - sqrt(a_qb * a_qb + 0.25))
+        a_qd = a_qa + a_qb
+        a_sh = a_sh * 0.999476 + (a_qd - a_ga - a_gb) * 0.00099925
+        a_ia = 0.008491 * pow(max(a_ga + 16.3158, 0.0), 1.38)
+        a_ib = 0.008491 * pow(max(a_gb + 16.3158, 0.0), 1.38)
+        a_dk = a_dk + (1.113 * (a_ia + a_ib) - (10.5608 + a_dk) * 0.02) * 0.0833333
+    }
+    // plate ceiling, falling with the supply
+    a_L     = 576.378 - 9.2 * a_dk
+    // the speaker's impedance against pentode plates, then the ceiling
+    a_dq    = (a_dg, @1(a_dg), @2(a_dg), @3(a_dg), @4(a_dg), @5(a_dg)) |> mix(UP)
+    a_xa    = a_dq - a_sh - 10.5608 - a_dk
+    a_xb    = -a_dq - a_sh - 10.5608 - a_dk
+    a_ya    = 0.5 * (a_xa - sqrt(a_xa * a_xa + 0.25))
+    a_yb    = 0.5 * (a_xb - sqrt(a_xb * a_xb + 0.25))
+    a_iq    = pow(max(a_ya + 16.3158, 0.0), 1.38) - pow(max(a_yb + 16.3158, 0.0), 1.38)
+    a_i     = (sum(a_iq * DOWN[0])
+               + sum(@1(a_iq) * DOWN[1])
+               + sum(@2(a_iq) * DOWN[2])
+               + sum(@3(a_iq) * DOWN[3])
+               + sum(@4(a_iq) * DOWN[4]))
+        * 16.33944
+    a_ld    = a_i + 0.68629 * (a_i |> bpf(87.36Hz, 4.5107))
+    a_z     = (a_ld + (a_ld |> hpf(2100.4Hz, 0.5)) * 1.2220) / a_L
+    a_zq    = (a_z, @1(a_z), @2(a_z), @3(a_z), @4(a_z), @5(a_z)) |> mix(UP)
+    a_zc    = clamp(a_zq, -0.85, 0.85)
+    a_zo    = a_zc + 0.15 * ((a_zq - a_zc) |> tanh(6.6667))
+    a_sp    = (sum(a_zo * DOWN[0])
+               + sum(@1(a_zo) * DOWN[1])
+               + sum(@2(a_zo) * DOWN[2])
+               + sum(@3(a_zo) * DOWN[3])
+               + sum(@4(a_zo) * DOWN[4]))
+        * a_L
+        * 0.00117479
+    // open-backed 2x12 cabinet
+    a_c1    = a_sp |> hpf(131.5Hz, 0.589)
+    a_c2    = a_c1 - 0.19457 * (a_c1 |> bpf(1506Hz, 2.7356))
+    a_c3    = a_c2 + 0.21322 * (a_c2 |> bpf(2279Hz, 6.0542))
+    a_c4    = a_c3 + 0.51685 * (a_c3 |> bpf(4680Hz, 3.0960))
+    cab     = a_c4 |> lpf(3517Hz, 1.31) |> lpf(6052Hz, 0.5)
+    // ── delays: each repeat a little darker, each wobbling slightly ────
+    echo    = param.lin(0.0, 1.0) 0.7  |> smooth(150ms)
+    repeats = param.lin(0.0, 0.8) 0.35 |> smooth(30ms)
+    feedback da = ((cab + da * repeats) |> delay(352ms + sine(0.7Hz) * 0.4ms)) |> lpf(4kHz, 0.6)
+    feedback db = ((cab + db * repeats) |> delay(523ms + sine(0.5Hz) * 0.5ms)) |> lpf(4kHz, 0.6)
+    left    = cab * 0.7 + da * echo + db * echo * 0.2
+    right   = cab * 0.7 + db * echo * 0.7 + da * echo * 0.2
+    level   = param.lin(0.0, 1.0) 0.239 |> smooth(150ms)
+    out     = ((left |> tanh(1.0)) * level,
+               (right |> tanh(1.0)) * level)
+}
+
+live -> chime_echo -> out

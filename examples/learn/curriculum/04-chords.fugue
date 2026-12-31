@@ -1,0 +1,9 @@
+// Lesson 4, chords: one chord, many voices. A chord is written by name, `voicing` spreads it, and the
+// process plays once per note at the same time.
+tempo = 104bpm
+
+process keys(note, gate, trig) voices 6 {
+    out = (saw(note) |> ladder(2.2kHz, 0.4)) * adsr(20ms, 500ms, 0.5, 500ms, gate, trig) * 0.12
+}
+
+"<Am7 Dm7>" |> voicing -> keys -> out

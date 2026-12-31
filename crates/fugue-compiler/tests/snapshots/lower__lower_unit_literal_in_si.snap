@@ -1,0 +1,39 @@
+---
+source: crates/fugue-compiler/tests/lower.rs
+expression: graph_snapshot(&p)
+---
+Graph {
+    nodes: [
+        Node {
+            id: NodeId(
+                0,
+            ),
+            identity: ContentHash(
+                [
+                    143,
+                    49,
+                    115,
+                    226,
+                    250,
+                    153,
+                    226,
+                    169,
+                ],
+            ),
+            op: Const {
+                value: 5000.0,
+            },
+            source: SourceLoc {
+                start: 21,
+                end: 25,
+            },
+        },
+    ],
+    edges: [],
+    inputs: [],
+    outputs: [
+        NodeId(
+            0,
+        ),
+    ],
+}

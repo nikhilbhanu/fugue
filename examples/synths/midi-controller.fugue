@@ -1,0 +1,50 @@
+// A synth and four drums for a small MIDI keyboard with pads and knobs.
+//
+// To play it: `fugue-play examples/synths/midi-controller.fugue --midi`, or on the web page switch on MIDI at the mixer strip `keys`.
+// The keys play `keys`. The first knob you turn is its `cut`, the next its `res`, and so on down the list below.
+// The pads strike the drums in the order they are written here: kick, snare, hat and clap are the four left pads of the bottom row.
+//
+// A pad's note less 36 is the drum it strikes. The bottom row this was written for sends 36 to 39 and then 44 to 47, its top row 40 to 43 and then 48 to 51,
+// so a fifth drum would be the first pad of the top row. To have it silent until you play, write "~" in
+// place of each quote at the end.
+tempo = 92bpm
+
+// Two saws a little apart into a low-pass that each note opens.
+process keys(note, gate, trig, vel) voices 8 {
+    cut     = param.log(80Hz, 10kHz) 700Hz |> smooth(20ms)   // knob 1: dark to bright
+    res     = param.lin(0, 0.9)      0.25  |> smooth(20ms)   // knob 2: the ring at the cutoff
+    attack  = param.log(1ms, 2s)     4ms   |> smooth(20ms)   // knob 3: a pluck to a swell
+    release = param.log(20ms, 6s)    500ms |> smooth(20ms)   // knob 4: how long it rings once let go
+    detune  = param.lin(0, 0.5)      0.08  |> smooth(20ms)   // knob 5: how far apart the saws are, in semitones
+    sweep   = param.lin(0, 1)        0.3   |> smooth(20ms)   // knob 6: how far each note opens the filter
+    sub     = param.lin(0, 1)        0.3   |> smooth(20ms)   // knob 7: an octave below
+    level   = param.lin(0, 0.7)      0.36  |> smooth(100ms)  // knob 8: how loud
+
+    apart = pow(2, detune / 12)
+    osc   = (saw(note * apart) + saw(note / apart)) * 0.5 + tri(note * 0.5) * sub
+    open  = cut * pow(2, adsr(2ms, 350ms, 0.2, 350ms, gate, trig) * sweep * 5)
+    out   = (osc |> ladder(min(open, 16kHz), res))
+        * adsr(attack, 400ms, 0.85, release, gate, trig)
+        * (vel |> smooth(3ms))
+        * level
+}
+
+process kick = drums.kick { decay = 380ms; level = 0.32 }  // pad 1, note 36
+process snare = drums.snare { decay = 260ms; level = 0.3 }  // pad 2, note 37
+process hat = drums.hat { decay = 120ms; level = 0.25 }  // pad 3, note 38
+process clap = drums.clap { decay = 220ms; level = 0.35 }  // pad 4, note 39
+
+keys  -> out
+kick  -> out
+snare -> out
+hat   -> out
+clap  -> out
+
+// So that the file sounds by itself. A key or a pad that is down takes its own line over.
+"<[c3,eb3,g3] [ab2,c3,eb3] [bb2,d3,f3] [g2,bb2,d3]>" -> keys
+"0.8"                                                -> keys.vel
+"1 ~ ~ 1 ~ ~ 1 ~"                                    -> kick
+"~ 1"                                                -> snare
+"1*8"                                                -> hat
+"0.6 0.3 0.5 0.3 0.6 0.3 0.5 0.4"                    -> hat.vel
+"<~ ~ ~ [~ ~ ~ 1]>"                                  -> clap

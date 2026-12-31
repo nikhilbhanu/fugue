@@ -1,0 +1,157 @@
+// A noise gate and a tight boost into a high-gain amp and a 4x12: modern metal rhythm.
+
+// Play palm-muted riffs and chugs; the gate shuts the amp between notes.
+// Knobs: `thresh` (gate), `drive`/`tone`/`od_level` (the boost pedal), `gain` (the amp),
+// `bass`/`mid`/`treble`, `master`, `presence`, `resonance`, `level`.
+// Its circuits are modelled on published ones (fugue's NOTICE.md).
+
+// Antialiasing for the clippers. UP makes eight points of each sample for a clipper to work on,
+// and DOWN filters its answers back to one, five samples late.
+UP   = [[-0.005198, -0.062403, 0.567601, 0.567601, -0.062403, -0.005198],
+        [0.0, -0.073264, 0.461367, 0.661722, -0.037784, -0.01204],
+        [0.0, -0.069633, 0.349597, 0.736955, 0.0052, -0.022119],
+        [0.0, -0.060153, 0.242703, 0.784853, 0.066991, -0.034394],
+        [0.0, -0.047531, 0.146843, 0.801377, 0.146843, -0.047531],
+        [0.0, -0.034394, 0.066991, 0.784853, 0.242703, -0.060153],
+        [0.0, -0.022119, 0.0052, 0.736955, 0.349597, -0.069633],
+        [0.0, -0.01204, -0.037784, 0.661722, 0.461367, -0.073264]]
+DOWN = [[0.0, -0.00206, -0.003469, -0.004926, -0.006363, -0.007591, -0.008441, -0.008649],
+        [-0.008246, -0.001754, 0.004729, 0.01289, 0.022711, 0.033887, 0.046038, 0.058534],
+        [0.070796, 0.078949, 0.086127, 0.090707, 0.092262, 0.090707, 0.086127, 0.078949],
+        [0.070796, 0.058534, 0.046038, 0.033887, 0.022711, 0.01289, 0.004729, -0.001754],
+        [-0.008246, -0.008649, -0.008441, -0.007591, -0.006363, -0.004926, -0.003469, -0.00206]]
+
+process modern_metal(in: audio) {
+    trim     = param.lin(0.0, 4.0) 1.0 |> smooth(20ms)
+    x        = (in |> hpf(70Hz, 0.7)) * trim
+    // ── gate: listens to the dry guitar, shuts the amp between notes ───
+    thresh   = param.lin(0.0, 0.05) 0.006 |> smooth(50ms)
+    open     = clamp(((x |> env_follow(12ms)) - thresh) * 400.0, 0.0, 1.0) |> smooth(25ms)
+    // ── overdrive pedal as a boost (the pedal of `rig.texas_blues`) ──
+    drive    = param.lin(0.0, 1.0) 0.0 |> smooth(20ms)
+    tone     = param.lin(0.0, 1.0) 0.6 |> smooth(20ms)
+    od_level = param.lin(0.0, 1.0) 0.9 |> smooth(20ms)
+    od_dd    = drive - 0.5
+    od_r2    = 51000.0 + 100000.0 * drive + 400000.0 * (od_dd + abs(od_dd))
+    od_A     = 0.415 - 0.115 * drive * drive
+    od_arm   = ((x - (x |> onepole_lp(0.90987))) * od_r2 * 0.000223302)
+    od_u     = (od_arm, @1(od_arm), @2(od_arm), @3(od_arm), @4(od_arm), @5(od_arm)) |> mix(UP)
+    od_y     = od_u |> tanh(1.0 / od_A)
+    od_vo    = @5(x)
+        + (sum(od_y * DOWN[0])
+           + sum(@1(od_y) * DOWN[1])
+           + sum(@2(od_y) * DOWN[2])
+           + sum(@3(od_y) * DOWN[3])
+           + sum(@4(od_y) * DOWN[4]))
+            * od_A
+    od_ra    = tone * 20000.0 + 0.02
+    od_p     = 1.0 / (220.0 + od_ra * (20000.04 - od_ra) * 0.00005)
+    od_q     = od_ra * od_p
+    od_pp    = 1854684.6 + 5000000.0 * od_p
+    od_kd    = 100998.84 + 183634340.0 * od_p - 4590.8563 * od_q
+    od_ia    = 1.0 / (od_pp + od_kd)
+    od_vo1   = @1(od_vo)
+    od_vo2   = @2(od_vo)
+    od_ff    = (91817.125 + 4590.8563 * od_q) * (od_vo - od_vo2)
+        + 4545454.5 * od_p * (od_vo + od_vo1 + od_vo1 + od_vo2)
+    od_a1    = 10000000.0 * od_p - 3709369.2
+    od_a2    = od_pp - od_kd
+    feedback {
+        od_t1 = (od_ff - od_a1 * od_t1 - od_a2 * od_t2) * od_ia
+        od_t2 = od_t1
+    }
+    od_ld     = od_level - 0.5
+    od_g      = 0.196 * od_level + 0.784 * (od_ld + abs(od_ld))
+    // ── amp: a high-gain channel ──
+    gain      = param.lin(0.0, 1.0) 0.4 |> smooth(20ms)
+    bass      = param.lin(0.0, 1.0) 0.4 |> smooth(20ms)
+    mid       = param.lin(0.0, 1.0) 0.5 |> smooth(20ms)
+    treble    = param.lin(0.0, 1.0) 0.6 |> smooth(20ms)
+    master    = param.lin(0.0, 1.0) 0.3 |> smooth(20ms)
+    presence  = param.lin(0.0, 1.0) 0.5 |> smooth(20ms)
+    resonance = param.lin(0.0, 1.0) 0.4 |> smooth(20ms)
+    // ── cascaded preamp stages, tone stack, master, power section, cabinet ──
+    hg_k1     = od_t1 * 1.864 - 1.3246 * (od_t1 |> onepole_lp(0.9596051285366315))
+    hg_g1     = hg_k1 * od_g * (exp(4.60517 * gain) * -0.4051175 - -0.4051175)
+    hg_g2     = hg_g1 |> onepole_lp(0.7859552383998861)
+    hg_k2     = hg_g2 - 0.5652 * (hg_g2 |> onepole_lp(0.9737773081651692))
+    hg_k2q    = (hg_k2, @1(hg_k2), @2(hg_k2), @3(hg_k2), @4(hg_k2), @5(hg_k2)) |> mix(UP)
+    hg_ta     = hg_k2q |> tanh(1.657533)
+    hg_tb     = hg_k2q |> tanh(-10.91229)
+    hg_e3     = hg_ta / (1.0 + 0.9158725 * hg_ta) * 8.477255
+        - hg_tb / (1.0 - 0.773029 * hg_tb) * 6.058649
+    hg_g4     = (sum(hg_e3 * DOWN[0])
+                 + sum(@1(hg_e3) * DOWN[1])
+                 + sum(@2(hg_e3) * DOWN[2])
+                 + sum(@3(hg_e3) * DOWN[3])
+                 + sum(@4(hg_e3) * DOWN[4]))
+        |> onepole_lp(0.8143364902362297)
+        |> onepole_lp(0.5214744091026515)
+    feedback hg_b4 = hg_b4 * 0.99779 + max(hg_g4 - hg_b4 - 1.44, 0.0) * 0.0032202
+    hg_g4b    = hg_g4 - hg_b4
+    hg_k4     = hg_g4b - 0.403 * (hg_g4b |> onepole_lp(0.9808132988584345))
+    hg_t5     = ((hg_k4, @1(hg_k4), @2(hg_k4), @3(hg_k4), @4(hg_k4), @5(hg_k4)) |> mix(UP))
+        |> tanh(0.8897761)
+    hg_e5q    = hg_t5 / (1.0 + 0.08765939 * hg_t5)
+    hg_e5     = (sum(hg_e5q * DOWN[0])
+                 + sum(@1(hg_e5q) * DOWN[1])
+                 + sum(@2(hg_e5q) * DOWN[2])
+                 + sum(@3(hg_e5q) * DOWN[3])
+                 + sum(@4(hg_e5q) * DOWN[4]))
+        * 61.90251
+    st_l      = exp(4.60517 * bass) * 0.01010101 - 0.01010101
+    st_q      = (21.9697515 * st_l - 0.549243786 * mid) * mid
+    st_t3     = treble * (34.7669467 * st_l - 0.869173669 * mid + 0.869173669)
+    st_al1    = 0.000853883015 * mid + 0.0349579706 * st_l + 0.00428521191
+    st_iv     = 1.0 / (1.0763769496702145 * st_q - 0.344549037 * mid + 38.4142151 * st_l + 1.0)
+    st_c3     = (st_q - 0.319929882 * mid + 34.7669467 * st_l + 0.869173669) * st_iv * 2.0
+    st_c0     = 0.0000355784590 * st_iv
+    st_c1     = st_al1 * st_iv * 2.0 + st_c0
+    st_e3     = (st_q + 0.549243786 * mid + st_t3) * st_iv * 2.0
+    st_e1     = (st_al1 + 0.000200662508 * treble - 0.003411262644) * st_iv * 2.0
+    st_bs     = (1.0763769496702145 * st_q
+                 + 0.601679035 * mid
+                 + 0.565092265 * st_l
+                 + 0.0141273066
+                 + st_t3
+                 + 0.036416232 * treble)
+        * st_iv
+    feedback {
+        st_s3 = st_s3 - st_c0 * (st_bs * hg_e5 + st_s1 + st_s2 + st_s3)
+        st_s2 = st_s2
+            + st_e1 * hg_e5
+            - st_c1 * (st_bs * hg_e5 + st_s1 + st_s2 + st_s3)
+            + st_s3
+            + st_s3
+        st_s1 = st_c3 * (st_bs * hg_e5 + st_s1 + st_s2 + st_s3) - st_e3 * hg_e5 - st_s1
+    }
+    st_out = st_bs * hg_e5 + @1(st_s1) + @1(st_s2) + @1(st_s3)
+    hg_pr  = presence * resonance
+    hg_lG  = (0.6740612 + 0.1385112 * presence + 0.1814268 * resonance + -0.1996006 * hg_pr)
+    hg_lkr = (0.1307825 + -0.0489341 * presence + 0.4813589 * resonance + 0.01676334 * hg_pr)
+    hg_lkh = (-0.20211 + 6.072785 * presence + -0.4664678 * resonance + 0.5824397 * hg_pr)
+    hg_lkp = (0.6397133 + -0.2814714 * presence + -0.1941368 * resonance + 0.2127807 * hg_pr)
+    hg_lkd = (0.05134469 + -0.2357358 * presence + -0.1328337 * resonance + 0.3593247 * hg_pr)
+    hg_u   = st_out * hg_lG * (exp(4.60517 * master) * 0.005263776 - 0.005263776)
+    hg_up  = hg_u + hg_lkp * (hg_u - (hg_u |> onepole_lp(0.8097972094105322)))
+    hg_ud  = hg_up + hg_lkd * (hg_up |> onepole_lp(0.9834821241303241))
+    hg_vq  = ((hg_ud, @1(hg_ud), @2(hg_ud), @3(hg_ud), @4(hg_ud), @5(hg_ud)) |> mix(UP))
+        |> tanh(0.3647691)
+    hg_v0  = (sum(hg_vq * DOWN[0])
+              + sum(@1(hg_vq) * DOWN[1])
+              + sum(@2(hg_vq) * DOWN[2])
+              + sum(@3(hg_vq) * DOWN[3])
+              + sum(@4(hg_vq) * DOWN[4]))
+        * 0.2266582
+    hg_sp1 = hg_v0 + hg_lkr * (hg_v0 |> bpf(100.0292Hz, 2.379629))
+    hg_spk = (hg_sp1 + hg_lkh * (hg_sp1 - (hg_sp1 |> onepole_lp(0.3822643679512079))))
+    hg_c0  = (hg_spk * open) |> hpf(100Hz, 0.7)
+    hg_c1  = hg_c0 + 0.1220669 * (hg_c0 |> bpf(2216Hz, 5.094012))
+    hg_c2  = hg_c1 + 0.7190662 * (hg_c1 |> bpf(3803Hz, 2.439593))
+    cab    = hg_c2 |> lpf(3500Hz, 0.76) |> lpf(7212Hz, 0.5)
+    level  = param.lin(0.0, 1.0) 0.593 |> smooth(200ms)
+    mono   = ((cab * 3.0) |> tanh(1.0)) * level
+    out    = (mono, mono)
+}
+
+live -> modern_metal -> out

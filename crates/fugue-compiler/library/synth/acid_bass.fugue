@@ -1,0 +1,33 @@
+// A squelchy one-voice bass: a saw, a resonant filter that opens on every strike, and glide.
+
+process acid_bass(note, gate, trig, vel) {
+    cutoff  = param.log(60Hz, 4kHz) 420Hz |> smooth(30ms)
+    q       = param.lin(0, 0.95)    0.84  |> smooth(10ms)
+    env_amt = param.lin(0, 10)      3.6   |> smooth(20ms)  // how far a strike opens the filter
+    decay   = param.log(40ms, 1s)   170ms
+    accent  = param.lin(0, 1)       0     |> smooth(50ms)  // a deeper sweep, and louder
+    level   = param.lin(0, 0.75)    0.42  |> smooth(50ms)
+
+    // Up at once on every strike, then down to a hundredth in `decay`.
+    sweep  = adsr(0s, decay, 0, decay, 0, trig)
+    struck = sweep >= 1
+
+    // The pitch jumps on a strike (the one sample where `struck` is 1) and
+    // glides to a note with no `trig` of its own (60 ms; 48 kHz).
+    hz = note / 1Hz
+    feedback glide = glide + (hz - glide) * max(max(struck, glide <= 1), 0.000347162)
+
+    // Each note holds the `vel` it was struck with. What still rang at the old one is let go over 8 ms.
+    // `level` is the fader over all of it.
+    dry = ladder(saw(glide * 1Hz), cutoff * (1 + env_amt * (1 + accent) * sweep), q)
+        * (ar(3ms, decay, gate) * (1 + accent * 0.4))
+    go  = adsr(0s, 8ms, 0, 8ms, 0, trig)
+    feedback rest = rest + (@1(dry) * (@1(vel) - vel) - rest) * struck
+    out = (dry * vel + rest * go) * level
+}
+
+// Notes and strikes as two patterns: where the strike rests, the note slides.
+"c2 c2 eb2 c2 ~ g2 c2 bb1" -> acid_bass.note
+"1  1  ~   1  ~ 1  1  ~"   -> acid_bass.trig
+
+acid_bass -> out

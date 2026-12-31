@@ -1,0 +1,98 @@
+# An edit that adds or removes something is not `structural`: what matches by
+# name still carries, the rest starts fresh, and the bar goes on.
+source one
+| tempo = 107bpm
+| process v(note, gate) { out = (saw(note) |> delay_fb(173ms, 0.5)) * ar(5ms, 300ms, gate) * 0.3 }
+| "c3 [~ e3] g3 ~" -> v
+| process u(gate) { out = ar(5ms, 50ms, gate) * 0.1 }
+| "~ 1" |> fast(3) -> u
+| v                -> out
+| u                -> out
+edit two one tempo => tempo
+| process w() { out = sine(110Hz) * 0.25 }
+| w -> out
+start one
+twin one
+play 50000
+expect same
+# `w` is new and `v` carries: with `w` muted, all that is left is `v`.
+swap two
+expect structural = 0
+expect playhead = 50000
+mute w on
+play 20000
+expect peak w = 0
+expect same
+mute w off
+play 4800
+expect peak w ~ 0.25 0.001
+expect differs
+# Taken out again, `v` still has everything.
+swap one
+expect structural = 0
+play 40000
+expect same
+
+# As the page does it: the old engine plays its half of a one-block fade first.
+swap two fade
+play 24000
+expect playhead = 138800
+expect peak v > 0.05
+expect peak w ~ 0.25 0.001
+
+# A fixed delay of another length is another delay and starts empty; of the
+# same length, what is in it still comes out.
+source echo
+| process v(gate) {
+|     hit = ar(0.01ms, 0.01ms, gate)
+|     out = @4800(hit)
+| }
+| "1 ~ ~ ~" |> fast(8) -> v
+| v                    -> out
+edit longer echo 4800 => 7200
+edit comment echo process => /* an edit */ process
+start echo
+to 4000
+swap longer
+expect structural = 0
+to 11000
+expect loudest = 0
+start echo
+to 4000
+swap comment
+expect structural = 1
+to 11000
+expect loudest ~ 1 0.001
+
+# A tremolo put on the end finds the phase it would have had from the top.
+source dry
+| process v() {
+|     osc = saw(110Hz)
+|     out = osc
+| }
+| v -> out
+edit wet dry out = osc => out = osc |> tremolo(3Hz, 0.8)
+start dry
+twin wet
+play 5000
+expect differs
+swap wet
+expect structural = 0
+play 5000
+expect same
+
+# Fewer pool voices than notes held, then more: no crash, no lost bar.
+source chord
+| process pad(note, gate) voices 4 { out = saw(note) * ar(5ms, 200ms, gate) * 0.1 }
+| "<Am7 Dm7>" |> voicing -> pad
+| pad                    -> out
+edit thin chord voices 4 => voices 2
+start chord
+play 10000
+swap thin fade
+expect structural = 0
+play 10000
+expect peak pad > 0.02
+swap chord fade
+play 100000
+expect peak pad > 0.05

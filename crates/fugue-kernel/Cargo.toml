@@ -1,0 +1,22 @@
+[package]
+name = "fugue-kernel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The DSP core under fugue: sample processors as Mealy machines, their composition and one-sample feedback, and the delay, filter and smoothing primitives the stages are built on."
+keywords = ["audio", "dsp", "real-time", "filter"]
+categories = ["multimedia::audio", "mathematics", "science", "algorithms"]
+readme = "../../README.md"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+# Without it the crate is `no_std` with `alloc`.
+std = []
+
+[dependencies]
+libm.workspace = true

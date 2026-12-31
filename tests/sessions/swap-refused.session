@@ -1,0 +1,32 @@
+# Source that does not compile is refused with a message for a person, and
+# what was playing goes on as if nothing happened.
+source a
+| tempo = 107bpm
+| process v(note, gate) {
+|     cut = param.log(100Hz, 8kHz) 1kHz |> smooth(200ms)
+|     out = (saw(note) |> lpf(cut, 0.7) |> delay_fb(173ms, 0.5)) * ar(5ms, 300ms, gate)
+| }
+| "c3 [~ e3] g3 ~" -> v
+| v                -> out
+edit unclosed a lpf(cut, 0.7) => lpf(cut, 0.7
+edit unknown a lpf => lpff
+edit atom a e3 => zz3
+edit unit a 5ms => 5
+start a
+twin a
+play 30000
+knob v.cut 4000
+play 700
+refuse unclosed --> line 4
+refuse unknown lpff
+refuse atom zz3
+refuse unit Quantity
+expect playhead = 30700
+play 1c
+expect same
+expect loudest > 0.05
+# And an edit that does compile is still taken.
+swap a
+expect structural = 1
+play 1000
+expect loudest > 0.05

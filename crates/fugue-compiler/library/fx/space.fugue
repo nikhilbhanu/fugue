@@ -1,0 +1,67 @@
+// A huge, slowly drifting reverb for pads and drones: only the reverb comes out until `mix` is down.
+
+H8 = hadamard(8)
+
+// Two modulated echoes into eight delays that feed each other, each with its own slow
+// drift: `time` is the size, `wobble` and `shimmer` how far the echoes and the tail bend.
+process space(in: audio) {
+    time    = param.lin(60ms, 800ms) 250ms  |> smooth(200ms)
+    tail    = param.lin(0.0, 0.95)   0.78   |> smooth(20ms)
+    damp    = param.log(400Hz, 8kHz) 2.4kHz |> smooth(15ms)
+    wobble  = param.lin(0ms, 15ms)   3ms    |> smooth(15ms)
+    shimmer = param.lin(0ms, 12ms)   4ms    |> smooth(30ms)
+    mix     = param.lin(0.0, 1.0)    1.0    |> smooth(100ms)
+    level   = param.lin(0.0, 1.0)    0.6    |> smooth(100ms)
+
+    // pre-diffusion — 4 allpasses, incommensurate cutoffs
+    diff = in
+        |> allpass_fc(220Hz)
+        |> allpass_fc(740Hz)
+        |> allpass_fc(2.3kHz)
+        |> allpass_fc(6.1kHz)
+
+    // modulated taps — two slow drifts at time and time·φ
+    tap1   = delay_mod(diff, time, wobble, 0.27Hz)
+    tap2   = delay_mod(diff, time * 1.618, wobble * 0.7, 0.41Hz)
+    fdn_in = diff * 0.45 + (tap1 + tap2) * 0.35
+
+    // eight lines, every one into every other
+    feedback {
+        y0 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[0]), damp, 0.7) * tail,
+                       time, shimmer, 0.71Hz)
+        y1 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[1]), damp, 0.7) * tail,
+                       time * 1.07, shimmer, 1.13Hz)
+        y2 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[2]), damp, 0.7) * tail,
+                       time * 1.16, shimmer, 1.79Hz)
+        y3 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[3]), damp, 0.7) * tail,
+                       time * 1.24, shimmer, 2.31Hz)
+        y4 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[4]), damp, 0.7) * tail,
+                       time * 1.32, shimmer, 3.17Hz)
+        y5 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[5]), damp, 0.7) * tail,
+                       time * 1.43, shimmer, 4.27Hz)
+        y6 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[6]), damp, 0.7) * tail,
+                       time * 1.53, shimmer, 5.71Hz)
+        y7 = delay_mod(fdn_in
+                       + lpf(sum((y0, y1, y2, y3, y4, y5, y6, y7) * H8[7]), damp, 0.7) * tail,
+                       time * 1.65, shimmer, 7.13Hz)
+    }
+    fdn_wet = y0 + y1 + y2 + y3 + y4 + y5 + y6 + y7
+
+    // post-diffusion — smooth the echo grain at the FDN output
+    post = fdn_wet
+        |> allpass_fc(180Hz)
+        |> allpass_fc(530Hz)
+        |> allpass_fc(1.7kHz)
+        |> allpass_fc(4.9kHz)
+
+    out = (in * (1.0 - mix) + post * 0.5 * mix) * level
+}
+
+live -> space -> out

@@ -1,0 +1,164 @@
+# Mute, solo and gain act on the next sample and stay through a swap.
+source a
+| process one() { out = 0.5 }
+| process two() { out = 0.25 }
+| one -> out
+| two -> out
+start a
+play 100
+expect last = 0.75
+gain one 0.5
+play 1
+expect last = 0.5
+expect peak one = 0.25
+mute two on
+play 1
+expect last = 0.25
+expect peak two = 0
+mute two off
+solo two on
+play 128
+expect last = 0.25
+expect peak one = 0
+expect rms two = 0.25
+swap a
+play 128
+expect last = 0.25
+solo two off
+play 128
+expect last = 0.5
+
+# The fader is on everything a voice sends: one heard only through a bus is
+# turned down, muted and soloed there. Its meter reads its own output.
+source send
+| process src() { out = (0.5, 0.25) }
+| process fx(in: audio) { out = in * 0.5 }
+| src -> fx
+| fx  -> out
+start send
+play 256
+expect peak src = 0.5
+expect rms src ~ 0.3952847 0.000001
+expect last = 0.1875
+gain src 0.5
+play 1
+expect last = 0.09375
+expect peak src = 0.25
+gain src 1
+mute src on
+play 1
+expect last = 0
+expect peak src = 0
+mute src off
+solo src on
+play 1
+expect last = 0.1875
+expect peak src = 0.5
+solo src off
+solo fx on
+play 1
+expect last = 0.1875
+expect peak src = 0.5
+gain src 0.5                    # a fader still counts under a solo
+play 1
+expect last = 0.09375
+
+# A solo is that voice as the mix has it: through its buses, fed and ducked by
+# what feeds it, and nothing else. `pad` plays for itself, so soloing what
+# ducks it leaves it out.
+source solo
+| process dry() { out = 0.5 }
+| process both() { out = 0.25 }
+| process fx(in: audio) { out = in * 0.5 }
+| process pad(gate, duck: audio) { out = 0.0625 + duck * 0.125 }
+| "1"  -> pad
+| dry  -> fx
+| both -> fx
+| both -> pad.duck
+| both -> out
+| fx   -> out
+| pad  -> out
+start solo
+play 1
+expect last = 0.71875
+solo dry on
+play 1
+expect last = 0.25
+expect peak both = 0
+solo dry off
+solo both on
+play 1
+expect last = 0.375
+expect peak pad = 0
+solo both off
+solo pad on
+play 1
+expect last = 0.09375
+expect peak both = 0.25         # not heard, but feeding what is
+expect peak dry = 0
+solo pad off
+solo fx on
+play 1
+expect last = 0.375
+mute dry on                     # mute wins over solo
+play 1
+expect last = 0.125
+solo dry on
+play 1
+expect last = 0.125
+
+# Where the only way out is through a voice with notes of its own, a solo takes
+# it: something soloed is never silent.
+source chop
+| process src() { out = 0.5 }
+| process other() { out = 0.25 }
+| process chop(in: audio, gate) { out = in * 0.5 }
+| "1"   -> chop
+| src   -> chop
+| chop  -> out
+| other -> out
+start chop
+solo src on
+play 1
+expect last = 0.25
+
+# At unity the mixer is not there: the hash is that of the notes, each on the
+# voice it takes when the score's `* 0.5` does not count in when one is free. And
+# a fader or a solo changes no note: with the tails of a full pool hidden for a
+# cycle, the next cycle is the one it would have been.
+source unity
+| process keys(note, gate) voices 3 { out = saw(note) * ar(5ms, 400ms, gate) * 0.2 }
+| process bus(in: audio) { out = in * 0.7 }
+| "c3 [e3 g3] ~ [b3 c4 e4 g4]" -> keys
+| keys                         -> bus
+| keys * 0.5                   -> out
+| bus                          -> out
+start unity
+play 1c
+expect hash = 568094846
+play 1c
+expect hash = 3165032872
+start unity
+solo bus on
+play 0.5c
+solo bus off
+gain keys 0
+play 0.5c
+gain keys 1
+play 1c
+expect hash = 3165032872
+
+# A meter holds over every block since it was read: one loud sample at the
+# top of six blocks.
+source click
+| process v(trig) { out = trig }
+| "1 ~ ~ ~" -> v
+| v         -> out
+start click
+play 6b
+expect peak out = 1
+expect peak v = 1
+expect rms v ~ 0.0360844 0.0000001
+play 1b
+expect peak v = 0
+expect rms v = 0

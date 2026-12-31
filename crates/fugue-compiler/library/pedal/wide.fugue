@@ -1,0 +1,17 @@
+// One ear hears you a few cents sharp and the other as much flat, a moment late.
+process wide(in: audio) {
+    detune = param.lin(0, 25)     9    |> smooth(50ms)  // in cents
+    time   = param.log(5ms, 40ms) 14ms |> smooth(100ms)
+    mix    = param.lin(0, 1)      0.5  |> smooth(10ms)
+    level  = param.lin(0, 2)      1.2  |> smooth(150ms)
+
+    // A delay that creeps shorter plays sharp, and one that creeps longer flat. Each side has two reads half a turn
+    // apart, silent as they jump back, and the two sides creep opposite ways.
+    turn  = fract(phasor(detune * 0.000578 / 40ms) + (0, 0.5))
+    fade  = sin(turn * 3.14159)
+    sharp = sum((in |> delay(time + 40ms * (1 - turn))) * fade * fade)
+    flat  = sum((in |> delay(time * 1.4 + 40ms * turn)) * fade * fade)
+    out   = lerp(in, (sharp, flat), mix) * level
+}
+
+live -> wide -> out

@@ -1,0 +1,21 @@
+// crush.fugue — sample-and-hold downsampling and bit reduction, written in
+// source with `floor`.
+//
+// `x - m * floor(x / m)` is x wrapped into [0, m), so `n` counts 0, 1, …,
+// hold − 1 and starts again: `held` takes a new input sample only when the
+// count is back at 0 and keeps it in between. `floor(x * steps + 0.5) / steps`
+// rounds to the nearest of `steps` levels per unit, so 8 is 4 bits over ±1.
+process tone() {
+    out = sine(220Hz) * 0.8
+}
+
+process crush(in: audio) {
+    hold  = floor(sr / 8kHz)  // 6 at 48 kHz: an 8 kHz rate
+    steps = 8.0
+    feedback n = (n + 1.0) - hold * floor((n + 1.0) / hold)
+    feedback held = lerp(held, in, n < 0.5)
+    out   = floor(held * steps + 0.5) / steps
+}
+
+tone  -> crush
+crush -> out

@@ -1,0 +1,42 @@
+// Moves every frequency up or down by the same few Hz, into an echo: detuned, metallic, or ringing.
+
+// A small `shift` beats like a slow phaser; a large one turns notes into bells. `side` picks the
+// direction: 0 is down, 1 is up, and 0.5 is both at once, a ring modulator.
+// How its filters were found is in fugue's NOTICE.md.
+process shifter(in: audio) {
+    shift   = param.log(1Hz, 800Hz)  40Hz  |> smooth(100ms)
+    side    = param.lin(0.0, 1.0)    0.85  |> smooth(150ms)
+    time    = param.lin(40ms, 800ms) 240ms |> smooth(200ms)
+    repeats = param.lin(0.0, 0.88)   0.55  |> smooth(100ms)
+    mix     = param.lin(0.0, 1.0)    0.85  |> smooth(200ms)
+    level   = param.lin(0.0, 1.0)    0.50  |> smooth(100ms)
+
+    // Hilbert pair — xi gets the higher cutoffs (less lag), xq the lower.
+    xi = in
+        |> allpass_fc(52Hz)
+        |> allpass_fc(146Hz)
+        |> allpass_fc(480Hz)
+        |> allpass_fc(1.7kHz)
+        |> allpass_fc(5.7kHz)
+        |> allpass_fc(19kHz)
+    xq = in
+        |> allpass_fc(21Hz)
+        |> allpass_fc(72Hz)
+        |> allpass_fc(300Hz)
+        |> allpass_fc(890Hz)
+        |> allpass_fc(3.2kHz)
+        |> allpass_fc(10kHz)
+
+    // quadrature carriers: sin from sine, cos from sin |> allpass_fc(shift)
+    s_car = sine(shift)
+    c_car = s_car |> allpass_fc(shift)
+
+    //   α·USB + (1−α)·LSB = x_I·cos + (1 − 2α)·x_Q·sin  (c_car ≈ −cos)
+    sb      = 1.0 - 2.0 * side
+    shifted = xq * s_car * sb - xi * c_car
+    tail    = delay_fb(shifted * 0.9, time, repeats)
+
+    out = (in * (1.0 - mix) + tail * mix) * level
+}
+
+live -> shifter -> out

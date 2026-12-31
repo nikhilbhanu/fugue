@@ -1,0 +1,20 @@
+// A sustaining wall of fuzz: a push into two soft clippers in a row, then a scoop.
+//
+// Each clipper is fed only its middle, and so the second one makes the first one's edges smooth and
+// long. `tone` blends a dark filter with a bright one, and half way between them is the hole at
+// 1 kHz. Modelled on the published circuit of a fuzz of two diode-clipping stages
+// (fugue's NOTICE.md). 1.0 in is 1 V.
+
+process wall_fuzz(in: audio) {
+    drive = param.lin(0, 1) 0.5  |> smooth(20ms)
+    tone  = param.lin(0, 1) 0.5  |> smooth(200ms)
+    level = param.lin(0, 1) 0.32 |> smooth(20ms)
+
+    push = (0.01 + drive) / (1 + 4.4 * drive * (1 - drive))
+    warm = rc_low(in, 3.9kHz) |> up |> tape_sat(0.75, 1.2) |> down
+    one  = rc_low(rc_high(warm, 60Hz), 1.25kHz) * push * 135 |> diodes(0.37)
+    two  = rc_low(rc_high(one, 60Hz), 1.25kHz) * 75 |> diodes(0.45)
+    out  = lerp(rc_low(two, 560Hz), rc_high(two, 2.25kHz) * 1.4, 0.75 * tone) * level
+}
+
+live -> wall_fuzz -> out

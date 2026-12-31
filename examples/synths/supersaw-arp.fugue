@@ -1,0 +1,65 @@
+// supersaw-arp.fugue — a heavy supersaw arpeggio and a pad, through a frequency-shifter echo and a
+// big moving reverb, all from the library, with one effect of its own (`echo`).
+//
+// Four oscillators, three slow and one fast, sweep eight knobs, so nothing stands still:
+// the arp's filter rises and falls, its unison widens and narrows, the reverb's damping breathes.
+//
+// It is also an engine load test: the arp is eight voices of ten oscillators each and plays 32
+// notes a bar, so voices are freed and taken again several times a second.
+
+tempo = 128bpm
+
+process arp = synth.supersaw
+process pad = synth.pad { level = 0.128 }
+process shifter = fx.shifter
+
+// the arp's delay throw, into a slow phaser for movement
+process echo(in: audio) {
+    out = (in |> delay_fb(280ms, 0.5) |> phaser(0.25Hz, 0.6, 6)) * 0.30
+}
+
+process hall = fx.space { mix = 0.9 }
+
+// ── modulation bank — four LFOs, no two rates in step ─────────────────────────
+lfoA = sine(0.07Hz)  // slow filter sweep on the arp (the big "riser")
+lfoB = sine(0.23Hz)  // unison-width + drive wobble + shifter drift
+lfoC = sine(0.11Hz)  // pad cutoff breath
+lfoD = sine(3.50Hz)  // fast pulse on resonance
+
+// Four of the sweeps go under the bottom of their knob: there the knob waits at the last value it took.
+hold(x, least) = (x, latch(@1(x), x < least))[x < least]
+
+// ── score ── one progression (i–VI–III–iv in C minor, a bar to a chord) for both voices
+// arp: chord-tone indices, doubled (32 notes/bar), reversed every 4th bar, up 8ve
+"<Cm9 Abmaj9 Ebmaj9 Fm11>"
+    |> n("0 2 4 6 7 5 3 1 0 3 5 7 6 4 2 0")
+    |> fast(2)
+    |> every(4, rev)
+    |> octave(1)
+-> arp
+
+// pad: the full voiced chord, sustained across the change
+"<Cm9 Abmaj9 Ebmaj9 Fm11>" |> voicing -> pad
+
+// ── mod matrix — 4 LFOs fanned into 8 destinations ────────────────────────────
+hold(1400Hz + lfoA * 3200Hz, 200Hz) -> arp.cutoff     // the slow riser sweep
+hold(0.18 + lfoB * 0.35, 0)         -> arp.detune     // unison breathes wider/narrower
+0.50 + lfoD * 0.35                  -> arp.q          // fast resonance pulse
+hold(2.40 + lfoB * 1.50, 1)         -> arp.drive      // drive moves with the width
+8Hz + lfoC * 8Hz                    -> arp.vibrato    // slow vibrato-depth drift
+hold(1100Hz + lfoC * 3500Hz, 300Hz) -> pad.cutoff     // pad opens and closes
+40Hz + lfoB * 36Hz                  -> shifter.shift  // shift frequency drifts
+2.4kHz + lfoA * 1.4kHz              -> hall.damp      // reverb damping breathes
+
+// ── sends — arp throws to the shifter + delay; arp + pad share the hall ────────
+arp -> shifter
+arp -> echo
+arp -> hall
+pad -> hall
+
+// ── to the speakers — pan places the parts ────────────────────────────────────
+pad     |> pan(-0.15) -> out
+arp     |> pan(0.10)  -> out
+shifter |> pan(0.28)  -> out
+echo    |> pan(-0.30) -> out
+hall                  -> out

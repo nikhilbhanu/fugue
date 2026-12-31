@@ -1,0 +1,245 @@
+// A hard-clipping op-amp distortion pedal at half gain into a clean combo: chunky rock rhythm.
+
+// Play chunky rhythm chords and riffs.
+// Knobs: `drive`/`tone`/`od_level` (the pedal; `od_on` bypasses it), `volume`, `treble`/`bass`,
+// `cable` (cable capacitance, pF: more is darker), `level`.
+// Its circuits are modelled on published ones (fugue's NOTICE.md).
+
+// Antialiasing for the clippers. UP makes eight points of each sample for a clipper to work on,
+// and DOWN filters its answers back to one, five samples late.
+UP   = [[-0.005198, -0.062403, 0.567601, 0.567601, -0.062403, -0.005198],
+        [0.0, -0.073264, 0.461367, 0.661722, -0.037784, -0.01204],
+        [0.0, -0.069633, 0.349597, 0.736955, 0.0052, -0.022119],
+        [0.0, -0.060153, 0.242703, 0.784853, 0.066991, -0.034394],
+        [0.0, -0.047531, 0.146843, 0.801377, 0.146843, -0.047531],
+        [0.0, -0.034394, 0.066991, 0.784853, 0.242703, -0.060153],
+        [0.0, -0.022119, 0.0052, 0.736955, 0.349597, -0.069633],
+        [0.0, -0.01204, -0.037784, 0.661722, 0.461367, -0.073264]]
+DOWN = [[0.0, -0.00206, -0.003469, -0.004926, -0.006363, -0.007591, -0.008441, -0.008649],
+        [-0.008246, -0.001754, 0.004729, 0.01289, 0.022711, 0.033887, 0.046038, 0.058534],
+        [0.070796, 0.078949, 0.086127, 0.090707, 0.092262, 0.090707, 0.086127, 0.078949],
+        [0.070796, 0.058534, 0.046038, 0.033887, 0.022711, 0.01289, 0.004729, -0.001754],
+        [-0.008246, -0.008649, -0.008441, -0.007591, -0.006363, -0.004926, -0.003469, -0.00206]]
+
+process op_amp_distortion(in: audio) {
+    trim     = param.lin(0.0, 4.0)      1.0    |> smooth(20ms)
+    cable    = param.log(100.0, 3000.0) 600.0  |> smooth(30ms)
+    od_on    = param.step(0.0, 1.0)     1.0    |> smooth(20ms)
+    drive    = param.lin(0.0, 1.0)      0.5    |> smooth(20ms)
+    tone     = param.lin(0.0, 1.0)      0.5    |> smooth(150ms)
+    od_level = param.lin(0.0, 1.0)      0.5    |> smooth(20ms)
+    volume   = param.lin(1.0, 10.0)     5.0    |> smooth(20ms)
+    treble   = param.lin(0.0, 1.0)      0.5    |> smooth(30ms)
+    bass     = param.lin(0.0, 1.0)      0.5    |> smooth(100ms)
+    bright   = param.step(0.0, 1.0)     1.0    |> smooth(20ms)
+    level    = param.lin(0.0, 1.0)      0.0614 |> smooth(20ms)
+    pu_c     = 152.05 + cable
+    pu_w2    = 481818180000.0 / pu_c
+    pu_w     = sqrt(pu_w2)
+    pu_iq    = pu_w * (0.000000006 * pu_c + 0.000022) * 0.9433962
+    pu_cx    = trim * pu_w2 * 0.00000000062264173
+    pu_fc    = pu_w * 0.159155Hz
+    pu_q     = 1.0 / pu_iq
+    pu_x     = in |> hpf(40Hz, 0.7)
+    pu_out   = pu_cx * pu_x
+        + (trim - pu_cx) * (pu_x |> lpf(pu_fc, pu_q))
+        + (trim * pu_w * 0.00002245277 - pu_cx * pu_iq) * (pu_x |> bpf(pu_fc, pu_q))
+
+    op_in = pu_out
+    // ── distortion pedal (reads op_in, writes op_out; 1.0 = 1 V) ──────────────
+    // input: 22n into 1M, then 1k into 1n: a 6.9 Hz high-pass, and the two
+    // capacitors divide the signal by 22/23
+    op_x  = (op_in - (op_in |> allpass_fc(1Hz / (6.2831853 * 1e6 * 23e-9)))) * 0.5 * (22.0 / 23.0)
+    // op-amp gain stage, its gain-bandwidth limit included
+    oa_r  = max((min(drive * 0.2, 0.1) + max(drive - 0.5, 0.0) * 1.8) * 100000.0, 1.0)  // `drive`: the gain, audio taper
+    oa_gt = 3.14159265 * 1000kHz / sr                                                   // integrator: pi * unity-gain frequency / sr
+    oa_gc = 2.0 * 100e-12 * sr / 1Hz                                                    // 100 pF across the pot
+    oa_g1 = 1Hz / (2.0 * 47.0 * 2.2e-6 * sr)                                            // 47R + 2.2u leg
+    oa_g2 = 1Hz / (2.0 * 560.0 * 4.7e-6 * sr)                                           // 560R + 4.7u leg
+    oa_y1 = oa_r / (47.0 * (1.0 + oa_g1))
+    oa_y2 = oa_r / (560.0 * (1.0 + oa_g2))
+    oa_f  = 1.0 + oa_r * oa_gc
+    oa_d  = 1.0 / (oa_f * (1.0 + oa_gt) + oa_y1 + oa_y2)
+    oa_d2 = 1.0 / (oa_f + oa_y1 + oa_y2)
+    oa_ka = (oa_f + oa_y1 + oa_y2) * oa_d
+    oa_kb = oa_gt * oa_d
+    feedback {
+        let oa_vl = oa_ka * (oa_gt * op_x + oa_so)
+            + oa_kb * (oa_r * oa_h - oa_y1 * oa_s1 - oa_y2 * oa_s2)                       // before the rails
+        let oa_vo = clamp(oa_vl, -3.5, 3.5)                                               // the output
+        let oa_m  = (oa_f * oa_vo - oa_r * oa_h + oa_y1 * oa_s1 + oa_y2 * oa_s2) * oa_d2  // the minus input
+        oa_so     = oa_vo + oa_gt * (op_x - oa_m)
+        oa_h      = 2.0 * oa_gc * (oa_vo - oa_m) - oa_h
+        oa_s1     = oa_s1 + 2.0 * oa_g1 / (1.0 + oa_g1) * (oa_m - oa_s1)
+        oa_s2     = oa_s2 + 2.0 * oa_g2 / (1.0 + oa_g2) * (oa_m - oa_s2)
+    }
+    // 1k into a silicon diode pair: c0 v + R Is (e^(v / n Vt) - 1) = |drive|, w + ln w = A
+    dc_a   = 1000.0 * 2.52e-9                                                           // R * Is
+    dc_vt  = 1.752 * 0.02585                                                            // n * Vt
+    dc_c0  = 1.0 + dc_a / dc_vt
+    dc_k   = ln(dc_a / (dc_c0 * dc_vt))
+    // the 4.7u ahead of the 1k. cc_e is its voltage: the diode current charges it
+    // through the 1k (found as in the clipper below, with one Newton line:
+    // A = (|oa_vo - cc_e| + a) / (c0 vt) + k, y = ln(1 + e^A), w = y (1 + A - ln y) / (1 + y),
+    // current * R = vt w - a); nothing else discharges it
+    cc_k   = 2.0 / (1.0 + 1000.0 * 2.0 * 4.7e-6 * sr / 1Hz)
+    feedback cc_e = cc_e
+        + cc_k
+            * (((oa_vo - cc_e) > 0.0) * 2.0 - 1.0)
+            * (dc_vt
+                   * ln(1.0 + exp(min(((abs(oa_vo - cc_e) + dc_a) / (dc_c0 * dc_vt) + dc_k), 85.0)))
+                   * (1.0
+                      + ((abs(oa_vo - cc_e) + dc_a) / (dc_c0 * dc_vt) + dc_k)
+                      - ln(ln(1.0
+                              + exp(min(((abs(oa_vo - cc_e) + dc_a) / (dc_c0 * dc_vt) + dc_k),
+                                        85.0)))))
+                   / (1.0
+                      + ln(1.0
+                           + exp(min(((abs(oa_vo - cc_e) + dc_a) / (dc_c0 * dc_vt) + dc_k), 85.0))))
+               - dc_a)
+    // the clipper itself: the mean over each lane step, from its antiderivative
+    dc_vq  = (oa_vl, @1(oa_vl), @2(oa_vl), @3(oa_vl), @4(oa_vl), @5(oa_vl)) |> mix(UP)  // before the rails
+    dc_eq  = (@1(cc_e), @1(@1(cc_e)), @2(@1(cc_e)), @3(@1(cc_e)), @4(@1(cc_e)), @5(@1(cc_e)))
+        |> mix(UP)
+    dc_rq  = clamp(dc_vq, -3.5, 3.5)
+    dc_q   = dc_rq - dc_eq
+    dc_u   = abs(dc_q)
+    dc_A   = (dc_u + dc_a) / (dc_c0 * dc_vt) + dc_k
+    dc_y   = max(dc_A, 0.0) + ln(1.0 + exp(0.0 - abs(dc_A)))                            // first guess at w + ln w = A
+    dc_w1  = dc_y * (1.0 + dc_A - ln(dc_y)) / (1.0 + dc_y)                              // Newton
+    dc_w   = dc_w1 * (1.0 + dc_A - ln(dc_w1)) / (1.0 + dc_w1)                           // Newton, twice
+    dc_v   = ((dc_q > 0.0) * 2.0 - 1.0) * ((dc_u + dc_a) / dc_c0 - dc_vt * dc_w)        // the diode voltage
+    dc_F   = (dc_u + dc_a) * (dc_u + dc_a) / (2.0 * dc_c0)
+        - dc_c0 * dc_vt * dc_vt * dc_w * (0.5 * dc_w + 1.0)
+        + dc_v * (dc_vq - dc_rq)
+    dc_d   = dc_vq
+        - (dc_vq[1], dc_vq[2], dc_vq[3], dc_vq[4], dc_vq[5], dc_vq[6], dc_vq[7], @1(dc_vq[0]))
+    dc_on  = abs(dc_d) > 0.05
+    dc_z   = dc_on
+            * (dc_F - (dc_F[1], dc_F[2], dc_F[3], dc_F[4], dc_F[5], dc_F[6], dc_F[7], @1(dc_F[0])))
+            / (dc_d + 1.0 - dc_on)
+        + (1.0 - dc_on)
+            * 0.5
+            * (dc_v + (dc_v[1], dc_v[2], dc_v[3], dc_v[4], dc_v[5], dc_v[6], dc_v[7], @1(dc_v[0])))
+    dc_o   = (sum(dc_z * DOWN[0])
+              + sum(@1(dc_z) * DOWN[1])
+              + sum(@2(dc_z) * DOWN[2])
+              + sum(@3(dc_z) * DOWN[3])
+              + sum(@4(dc_z) * DOWN[4]))
+    // `tone`, a low-pass: 1k + 1.5k + pot into 3.3n, loaded through 22n by the 1M at the
+    // follower's gate. A matched one-pole (it errs high near 20 kHz, where the
+    // antialiasing errs low), then the 22n's high-pass
+    filter = 1.0 - tone                                                                 // the pedal's knob turns the other way
+    fl_r   = 2500.0 + (min(filter * 0.2, 0.1) + max(filter - 0.5, 0.0) * 1.8) * 100000.0
+    fl_fc  = 1Hz * (fl_r + 1.0e6) / (6.2831853 * fl_r * 1.0e6 * 3.3e-9)
+    feedback fl_s = fl_s
+        + (1.0 - exp(0.0 - 6.2831853 * fl_fc / sr)) * (dc_o * 1.0e6 / (fl_r + 1.0e6) - fl_s)
+    fl_o   = (fl_s - (fl_s |> allpass_fc(1Hz / (6.2831853 * (fl_r + 1.0e6) * 22e-9)))) * 0.5
+    // `od_level`, the output: 1u into a 100k pot (1.6 Hz high-pass), audio taper
+    op_out = (fl_o - (fl_o |> allpass_fc(1Hz / (6.2831853 * 100000.0 * 1e-6))))
+        * 0.5
+        * (min(od_level * 0.2, 0.1) + max(od_level - 0.5, 0.0) * 1.8)
+    // ── end distortion pedal ───────────────────────────────────────────────
+    od     = pu_out + od_on * (op_out - pu_out)
+
+    // ── first preamp stage and the tone stack (constants for 48 kHz) ──
+    st_in  = od |> tape_sat(0.5263, 0.255)
+    st_t   = exp(treble * 1.6946) * 0.225 - 0.225
+    st_l   = exp(bass * 4.3944) * 0.012475 - 0.010475
+    st_iv  = 2.0 / (10787.602 + 8297794.0 * st_l)
+    st_k1  = (1514.3248 + 2406.0 * st_l) * st_iv
+    st_k3  = 7115821.0 * st_l * st_iv
+    st_xs  = st_in * st_iv * (8.1066 * st_t - 43.468)
+    st_bx  = (902.20224 + 8473.2 * st_t + st_l * (717634.23 + 6497280.0 * st_t)) * st_xs
+    st_b3x = st_l * (1237082.1 + 12994560.0 * st_t) * st_xs
+    st_b1x = (192.2496 + 12.0 * st_t + 4812.0 * st_l) * st_xs
+    feedback {
+        st_s3     = st_s3 - st_iv * (st_bx + st_s1 + st_s2 + st_s3)
+        st_s2     = st_s2 + st_b1x - st_k1 * (st_bx + st_s1 + st_s2 + st_s3) + st_s3 + st_s3
+        st_s1     = st_k3 * (st_bx + st_s1 + st_s2 + st_s3) - st_b3x - st_s1
+        stack_out = st_bx + st_s1 + st_s2 + st_s3
+    }
+
+    // ── volume pot and bright cap, second preamp stage, mixer ──
+    amp_a   = exp(0.511686 * volume - 5.106806) - 0.010101
+    amp_ua  = 1.0 - amp_a
+    amp_aa  = amp_a * amp_ua
+    amp_vt2 = 1.26 / sqrt(1.0 + (261.74 + bright * 216.273) * amp_aa * amp_aa)
+    amp_vk  = (amp_vt2 - 1.0) / (amp_vt2 + 1.0)
+    feedback amp_vap = amp_vk * stack_out + @1(stack_out) - amp_vk * amp_vap
+    amp_v1b = ((stack_out + (bright * 2.256065 * amp_vt2 * amp_ua - 0.5) * (stack_out - amp_vap))
+               * amp_a)
+        |> tape_sat(0.5263, 0.255)
+    amp_c2  = amp_v1b - (amp_v1b |> onepole_lp(0.999699))
+    feedback amp_map = -0.242881 * amp_c2 + @1(amp_c2) + 0.242881 * amp_map
+    amp_v4b = (2.5121 * amp_map - 7.59001 * amp_c2) |> tape_sat(0.5263, 0.255)
+
+    // ── power stage: inverter, 6V6 pair, feedback; one Newton step ──
+    // (amp_v4b is the last preamp stage's output before its gain, -33.5736; the gain sits in the constants)
+    amp_v   = amp_v4b - (amp_v4b |> onepole_lp(0.9933659))
+    amp_ye  = (amp_v * -10.0202 |> tanh(1.0)) * 25.5502
+    amp_ee  = clamp(-782.964 * amp_v - 1.266 * amp_ye, -150.0, 150.0)
+    // the couplers' bias shift, one state for both (charged by grid current, drained by the 220k)
+    amp_ae  = abs(amp_ee) - 35.0
+    feedback amp_sh = amp_sh * 0.99893525 + (amp_ae - amp_sh + abs(amp_ae - amp_sh)) * 0.000513211
+    amp_fo  = -35.0 - amp_sh
+    amp_ay  = abs(amp_ye)
+    feedback amp_dI = amp_dI + (0.000694 * amp_ay * min(amp_ay, 10.3) - amp_dI) * 0.00182882
+    amp_w2  = 59.4657 - 39.9991 * amp_dI
+    amp_Ls  = 26.107 - 25.3075 * amp_dI
+    // grid conduction: above 0 V a grid follows the drive with slope 0.985879;
+    // the step's slope is both tubes' square-law slopes, less the conducting
+    // grid's (at most one conducts, and its tube then sits at about amp_w2)
+    // the map runs on the eight points of UP
+    amp_vq  = (amp_v, @1(amp_v), @2(amp_v), @3(amp_v), @4(amp_v), @5(amp_v)) |> mix(UP)
+    amp_yq  = (amp_vq * -10.0202 |> tanh(1.0)) * 25.5502
+    amp_eq  = clamp(-782.964 * amp_vq - 1.266 * amp_yq, -150.0, 150.0)
+    amp_fa  = amp_fo + amp_eq
+    amp_fb  = amp_fo - amp_eq
+    amp_ta  = max(amp_w2 + amp_fa - 0.985879 * max(amp_fa, 0.0), 0.0)
+    amp_tb  = max(amp_w2 + amp_fb - 0.985879 * max(amp_fb, 0.0), 0.0)
+    amp_tt  = amp_ta + amp_tb
+    amp_gc  = clamp((abs(amp_eq) - 35.0 - amp_sh) * 0.2 + 0.5, 0.0, 1.0)
+    amp_pw  = amp_yq
+        - (amp_yq - 0.00570147 * (amp_ta - amp_tb) * amp_tt)
+            / (1.0 + 0.0144361 * (amp_tt - 0.985879 * amp_w2 * amp_gc))
+    amp_pwo = (sum(amp_pw * DOWN[0])
+               + sum(@1(amp_pw) * DOWN[1])
+               + sum(@2(amp_pw) * DOWN[2])
+               + sum(@3(amp_pw) * DOWN[3])
+               + sum(@4(amp_pw) * DOWN[4]))
+
+    // ── speaker load against the amp's output impedance, plate ceiling ──
+    // (the voice coil's rise above 6677 Hz is folded into the cabinet's
+    //  filters below, so it does not reach the ceiling)
+    amp_s1   = amp_pwo |> hpf(23.505Hz, 0.6748) |> peak(78.309Hz, 8.664dB, 3.488)
+    // the ceiling: linear to 0.256 of L, then a tanh of softness 0.562
+    amp_zz   = amp_s1 / amp_Ls
+    amp_zq   = (amp_zz, @1(amp_zz), @2(amp_zz), @3(amp_zz), @4(amp_zz), @5(amp_zz)) |> mix(UP)
+    amp_zc   = clamp(amp_zq, -0.2564, 0.2564)
+    amp_zo   = amp_zc + 0.5617 * ((amp_zq - amp_zc) |> tanh(1.7804))
+    amp_ceil = (sum(amp_zo * DOWN[0])
+                + sum(@1(amp_zo) * DOWN[1])
+                + sum(@2(amp_zo) * DOWN[2])
+                + sum(@3(amp_zo) * DOWN[3])
+                + sum(@4(amp_zo) * DOWN[4]))
+        * amp_Ls
+        * 0.056665
+
+    // ── an open-back 1x12 cabinet ──
+    amp_ob  = amp_ceil - (amp_ceil |> onepole_lp(0.988289))
+    amp_c1  = amp_ob |> hpf(108Hz, 1.5)
+    amp_c2b = amp_c1 - 0.20973 * (amp_c1 |> bpf(467Hz, 2.1175))
+    amp_c3  = amp_c2b + 0.27735 * (amp_c2b |> bpf(2053Hz, 6.793))
+    amp_c4  = amp_c3 + 1.95387 * (amp_c3 |> bpf(3125.2Hz, 2.0617))
+    amp_cab = amp_c4 |> lpf(5402.8Hz, 0.7631) |> lpf(8388.5Hz, 1.266)
+    // room
+    feedback rm_ap = 0.6 * @330(rm_ap) - 0.6 * amp_cab + @331(amp_cab)
+    feedback {
+        rm_l = rm_ap + 0.4 * (@1102(rm_l) + @1103(rm_l))
+        rm_r = rm_ap + 0.4 * (@1380(rm_r) + @1381(rm_r))
+    }
+    out = (((amp_cab + 0.1 * rm_l) * level, (amp_cab + 0.1 * rm_r) * level) |> tanh(1.28)) * 0.78125
+}
+
+live -> op_amp_distortion -> out

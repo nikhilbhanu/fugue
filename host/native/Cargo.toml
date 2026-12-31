@@ -1,0 +1,48 @@
+[package]
+name = "fugue-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The native player for fugue patches: plays them through cpal, reloads on save, renders WAV files."
+keywords = ["audio", "dsp", "cpal", "real-time", "synthesizer"]
+categories = ["multimedia::audio", "command-line-utilities"]
+readme = "../../README.md"
+
+[dependencies]
+fugue-compiler = { workspace = true, features = ["std"] }
+fugue-eval = { workspace = true, features = ["std", "hot-swap"] }
+fugue-module = { workspace = true, features = ["std"] }
+# The logarithm that puts an encoder where its knob is.
+fugue-kernel = { workspace = true, features = ["std"] }
+# From the bytes of `--events` to what the engine plays.
+fugue-midi.workspace = true
+# The names of the stages, for `fits` and `examples/device_probe.rs`.
+fugue-stdlib = { workspace = true, features = ["std"] }
+rtsan-standalone = "0.3.0"
+cpal = "0.18"
+# MIDI input ports for `--midi`, with the time that the device or the system stamped on a message.
+midir = "=0.11.2"
+# WAV reader and writer for `--render`, `--input-file` and `--record`.
+hound = "3.5"
+# Wait-free queues between the audio threads and the rest: live input,
+# hot-swap hand-off, recording, control lines.
+rtrb = "0.3.4"
+# Structured diagnostics and reports for `fugue-play --json`.
+serde_json = "1"
+# Signal handling, non-blocking FIFO and audio-thread priority in `fugue-play`.
+libc = "0.2"
+
+[features]
+# A known-bad build: it plays every MIDI message at the start of the next block,
+# so that a timing test can be shown to fail on it.
+untimed-midi = []
+
+[dev-dependencies]
+# Temp files for render and WAV tests.
+tempfile = "3"
+
+[[bin]]
+name = "fugue-play"
+path = "src/bin/fugue-play.rs"

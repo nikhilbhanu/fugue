@@ -1,0 +1,17 @@
+// A steel string, plucked: a burst of noise goes round a loop one period long.
+// `delay_thiran` keeps the top of the string ringing. Change it to `delay` and each note dulls as it rings, the high ones soonest.
+tempo = 84bpm
+
+process steel(note, trig, vel) voices 6 {
+    ring  = param.lin(0.99, 0.9998) 0.9985
+    pick  = param.log(1kHz, 12kHz)  4kHz |> smooth(10ms)
+    level = param.lin(0, 4)         2    |> smooth(10ms)
+
+    // The pluck lasts one period, and `pick` says how hard the plectrum is. The loop is a sample long by itself,
+    // so the line is a period less one sample.
+    pluck = noise(1) * adsr(0s, 1 / note, 0, 0s, 0, trig) * vel |> lpf(pick, 0.7)
+    feedback string = pluck + (string |> delay_thiran(1 / note - 1 / sr)) * ring
+    out   = string * level
+}
+
+"e3 b3 e4 g#4 b4 g#4 e4 b3" -> steel -> out

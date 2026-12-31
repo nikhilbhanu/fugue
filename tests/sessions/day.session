@@ -1,0 +1,40 @@
+# 25 hours at 107 bpm, past 2^32 samples, where a 32-bit count would wrap:
+# 378 x 107 cycles are exactly 4354560000 samples.
+source a
+| tempo = 107bpm
+| process v(trig) { out = trig }
+| process k() {
+|     cut = param.lin(0.0, 1.0) 0.5
+|     out = cut
+| }
+| "1 [1 1 1] ~ <1 0>"             -> v
+| "0.25 [0.5 ~ 0.125] <0.75 1> ~" -> k.cut
+| v                               -> out
+| k                               -> out
+edit b a process => /* an edit */ process
+start a
+seek 4354560000
+mute k on
+play 1.2c
+expect playhead = 4354689197
+expect cycle ~ 40447.2 0.00001
+expect onsets v.trig
+mute k off
+mute v on
+swap b
+play 1
+play 1.1c
+expect onsets k.cut
+expect step k.cut = 0.5
+
+# 24 hours and 51 minutes: a send into a process, over the sample where a 32-bit machine had
+# no sample left to gather, and went on asking for the next for good.
+source over
+| process v() { out = 0.5 }
+| process fx(in: audio) { out = in }
+| v  -> fx
+| fx -> out
+start over
+seek 4294966900
+play 1000
+expect last = 0.5

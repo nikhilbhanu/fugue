@@ -1,0 +1,36 @@
+// acid-bass.fugue — a resonant acid bass line, and how slides are written.
+//
+// `synth.acid_bass` is a squelchy resonant bass; three of the wires it takes
+// (`fugue-play --library synth.acid_bass` prints its source):
+//   note — pitch (glided into on a slide, snapped on a struck note)
+//   gate — amp level, held across the run (legato)
+//   trig — one-frame impulse per struck note (filter-env snap + pitch snap)
+//
+// Slide comes from routing two patterns: the note pattern carries the
+// pitches, the trig pattern carries the strikes. Where the note changes but
+// the trig rests (`~`), the pitch glides in under the held envelope with no
+// re-strike.
+
+tempo = 124bpm
+
+process bass = synth.acid_bass
+
+// ─────────────────────────────────────────────────────────────────────
+// The score. Two patterns into one voice = slide.
+//
+//   step:  1  2  3   4  5 6  7  8  9  10  11 12 13 14 15 16
+//   note:  c2 c2 eb2 c2 ~ g2 c2 f2 c2 eb2 c2 ~  g2 g2 f2 c3
+//   trig:  1  1  ~   1  ~ 1  1  1  1  ~   1  ~  1  ~  1  1
+//
+// Steps 3 and 10 change note with no trig: the pitch glides in and the
+// filter envelope carries over (a slide). Step 14 repeats g2 with no trig, so
+// the note just holds. Steps 5 and 12 rest in both: the amp gate drops and
+// re-opens. Everywhere else a struck, filter-swept note.
+// `accent` hits steps 1, 6, 9 and 13 harder.
+// ─────────────────────────────────────────────────────────────────────
+
+"c2 c2 eb2 c2 ~ g2 c2 f2 c2 eb2 c2 ~ g2 g2 f2 c3" -> bass.note
+"1  1  ~   1  ~ 1  1  1  1  ~   1  ~ 1  ~  1  1"  -> bass.trig
+"0.9 0 0  0  0 0.7 0 0  0.9 0  0  0 0.6 0  0  0"  -> bass.accent
+
+bass -> out

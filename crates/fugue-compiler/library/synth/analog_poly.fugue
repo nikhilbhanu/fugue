@@ -1,0 +1,120 @@
+// A six-voice analog-style polysynth: two morphing oscillators, two filters, poly-mod; set as a slow pad.
+
+// Each voice: two morphing oscillators (a continuous tri → saw → pulse
+// crossfade, one shape knob each) plus a triangle sub an octave under osc 1
+// and white noise, into a mixer you can overdrive, then two filters in series
+// — a 2-pole resonant high-pass into a 4-pole low-pass ladder that
+// rings hard at full `lp_res` — both pushed by one shared bipolar filter envelope, then
+// the amp. Poly-mod routes the filter envelope and osc 2 into osc 1's pitch
+// and pulse width and into the low-pass (audio-rate FM growl lives here).
+// `slop` is a slow random pitch walk per oscillator, not a static detune.
+//
+// It has no hard sync, no per-voice pan spread, no aftertouch and no glide, and `vel` sets only
+// how loud a note is.
+process analog_poly(note, gate, trig, vel) voices 6 {
+    // ── oscillators ── shape: 0 = triangle, 1 = sawtooth, 2 = pulse ──────
+    shape1 = param.lin(0.0, 2.0)   1.0    |> smooth(10ms)
+    shape2 = param.lin(0.0, 2.0)   1.0    |> smooth(150ms)
+    pw     = param.lin(0.05, 0.95) 0.5    |> smooth(10ms)  // pulse width, both oscs
+    det2   = param.lin(0.25, 4.0)  1.0    |> smooth(10ms)  // osc 2 interval (ratio; 2 = +oct)
+    fine2  = param.lin(0.97, 1.03) 1.0035 |> smooth(10ms)  // osc 2 fine, ±50 cents (+6c default)
+    slop   = param.lin(0.0, 1.0)   0.12   |> smooth(10ms)  // vintage drift, up to ±1 semitone
+
+    // ── mixer ────────────────────────────────────────────────────────────
+    osc1_lvl  = param.lin(0.0, 1.0) 0.85 |> smooth(150ms)
+    osc2_lvl  = param.lin(0.0, 1.0) 0.85 |> smooth(100ms)
+    sub_lvl   = param.lin(0.0, 1.0) 0.35 |> smooth(50ms)
+    noise_lvl = param.lin(0.0, 1.0) 0.0  |> smooth(100ms)
+    mix_drive = param.lin(0.5, 6.0) 1.0  |> smooth(200ms)  // overdrive into the filters
+
+    // ── filters ── one envelope, two bipolar amounts ─────────────────────
+    hp_cut = param.log(20Hz, 4kHz)  120Hz  |> smooth(12ms)
+    hp_res = param.lin(0.0, 0.9)    0.15   |> smooth(10ms)
+    hp_env = param.lin(-1.0, 1.0)   0.0    |> smooth(10ms)  // filter env → HPF, bipolar
+    lp_cut = param.log(30Hz, 18kHz) 1.2kHz |> smooth(30ms)
+    lp_res = param.lin(0.0, 0.95)   0.5    |> smooth(10ms)  // rings hard at the top
+    lp_env = param.lin(-1.0, 1.0)   0.35   |> smooth(30ms)  // filter env → LPF, bipolar
+    track  = param.lin(0.0, 1.0)    0.5    |> smooth(10ms)  // keyboard tracking (0 / half / full)
+
+    // ── envelopes ── fast enough to click at their minimum ───────────────
+    f_atk = param.log(0.5ms, 8s) 1.2s
+    f_dec = param.log(1ms, 10s)  2s
+    f_sus = param.lin(0.0, 1.0)  0.4 |> smooth(10ms)
+    f_rel = param.log(1ms, 10s)  2.5s
+    a_atk = param.log(0.5ms, 8s) 600ms
+    a_dec = param.log(1ms, 10s)  800ms
+    a_sus = param.lin(0.0, 1.0)  1.0 |> smooth(10ms)
+    a_rel = param.log(1ms, 10s)  3.5s
+
+    // ── lfo ── one per voice, all in the same phase ─────────────────────
+    lfo_rate  = param.log(0.05Hz, 20Hz) 0.3Hz
+    lfo_pitch = param.lin(0.0, 1.0)     0.0  |> smooth(10ms)  // vibrato, ±1 semitone at full
+    lfo_pw    = param.lin(0.0, 1.0)     0.0  |> smooth(10ms)
+    lfo_lp    = param.lin(0.0, 1.0)     0.15 |> smooth(10ms)
+    lfo_amp   = param.lin(0.0, 1.0)     0.0  |> smooth(10ms)  // tremolo
+
+    // ── poly-mod ── sources: filter env, osc 2 · bipolar amounts ─────────
+    pm_env_osc1  = param.lin(-1.0, 1.0) 0.0 |> smooth(10ms)   // env → osc 1 pitch (sync-sweep gesture)
+    pm_env_pw    = param.lin(-1.0, 1.0) 0.0 |> smooth(10ms)   // env → osc 1 pulse width
+    pm_osc2_osc1 = param.lin(-1.0, 1.0) 0.0 |> smooth(10ms)   // osc 2 → osc 1 pitch (FM growl)
+    pm_osc2_lp   = param.lin(-1.0, 1.0) 0.0 |> smooth(200ms)  // osc 2 → LPF (audio-rate wobble)
+
+    level = param.lin(0.0, 0.9) 0.5 |> smooth(50ms)
+
+    // ── wiring ───────────────────────────────────────────────────────────
+    wob  = sine(lfo_rate)
+    fenv = adsr(f_atk, f_dec, f_sus, f_rel, gate, trig)
+    vib  = 1.0 + wob * (lfo_pitch * 0.059)
+
+    // slop: a slow random walk per oscillator (τ ≈ 1 s, unit variance);
+    // × 0.018 below ⇒ σ ≈ 30 cents at full knob, outliers ≈ ±1 semitone
+    drift1 = (noise(11) |> onepole_lp(0.99998)) * 550.0
+    drift2 = (noise(23) |> onepole_lp(0.99998)) * 550.0
+
+    // osc 2 first — it is a poly-mod source for osc 1
+    f2    = note * det2 * fine2 * vib * (1.0 + drift2 * (slop * 0.018))
+    t2a   = clamp(shape2, 0.0, 1.0)
+    t2b   = clamp(shape2 - 1.0, 0.0, 1.0)
+    pw2m  = pw + wob * (lfo_pw * 0.3)
+    o2mid = tri(f2) * (1.0 - t2a) + saw(f2) * t2a
+    osc2  = o2mid * (1.0 - t2b) + pulse(f2, pw2m) * t2b
+
+    // osc 1 — poly-mod destination: pitch and pulse width
+    f1    = note * vib * (1.0 + drift1 * (slop * 0.018))
+        + fenv * (pm_env_osc1 * 3.0) * note
+        + osc2 * (pm_osc2_osc1 * 2.0) * note
+    t1a   = clamp(shape1, 0.0, 1.0)
+    t1b   = clamp(shape1 - 1.0, 0.0, 1.0)
+    pw1m  = pw + wob * (lfo_pw * 0.3) + fenv * (pm_env_pw * 0.35)
+    o1mid = tri(f1) * (1.0 - t1a) + saw(f1) * t1a
+    osc1  = o1mid * (1.0 - t1b) + pulse(f1, pw1m) * t1b
+
+    sub = tri(f1 * 0.5)
+    nz  = noise(5)
+
+    mixed  = ((osc1 * osc1_lvl + osc2 * osc2_lvl + sub * sub_lvl + nz * noise_lvl) * 0.35)
+        |> tanh(mix_drive)
+    // a hot mixer or a flat filter is louder: this takes it back, and is 1 at the defaults
+    makeup = pow(mix_drive, -0.25) * (1.0 + (lp_res - 0.5) * 0.2)
+
+    // HPF → LPF, the shared envelope scaled per filter
+    hpc = hp_cut + fenv * (hp_env * 2.5kHz)
+    lpc = lp_cut
+        + fenv * (lp_env * 8kHz)
+        + (note - 261.6Hz) * track
+        + wob * (lfo_lp * 3kHz)
+        + osc2 * (pm_osc2_lp * 4kHz)
+    flt = mixed |> hpf(hpc, hp_res) |> ladder(lpc, lp_res)
+
+    aenv = adsr(a_atk, a_dec, a_sus, a_rel, gate, trig)
+    trem = 1.0 - (wob * 0.5 + 0.5) * lfo_amp
+
+    // Each note holds the `vel` it was struck with. What still rang at the old one is let go over 8 ms.
+    // `level` is the fader over all of it.
+    dry = flt * makeup * aenv * trem
+    go  = adsr(0s, 8ms, 0, 8ms, 0, trig)
+    feedback rest = rest + (@1(dry) * (@1(vel) - vel) - rest) * (go >= 1)
+    out = (dry * vel + rest * go) * level
+}
+
+"<Bbm9 Ebm9 Gbmaj7 Fm9>" |> voicing |> slow(2) -> analog_poly -> out

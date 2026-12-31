@@ -1,0 +1,26 @@
+[package]
+name = "fugue-stdlib"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The stage library for fugue: oscillators, filters, envelopes, dynamics, delays, reverbs and modulation effects, in plain f32."
+keywords = ["audio", "dsp", "synthesis", "filter", "stdlib"]
+categories = ["multimedia::audio"]
+readme = "../../README.md"
+
+[features]
+default = ["std"]
+# Without it the crate is `no_std` with `alloc`.
+std = ["fugue-kernel/std"]
+
+[dependencies]
+fugue-kernel.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "stage_step"
+harness = false

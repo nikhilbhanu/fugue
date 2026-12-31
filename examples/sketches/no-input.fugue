@@ -1,0 +1,22 @@
+// No input: a mixer with its outputs plugged into its own inputs. Nothing is played;
+// four slow hands move the faders. After Toshimaru Nakamura and David Tudor.
+
+R = [[0, 1, 0, 0.4],
+     [0.5, 0, 1, 0],
+     [0, 0.6, 0, 1],
+     [1, 0, 0.5, 0]]
+
+process mixer() {
+    gain = 1.6 + 1.1 * par(i, 4, sine(0.043Hz + 0.017Hz * i))
+    tone = 900Hz * pow(2, 2 * par(i, 4, sine(0.029Hz + 0.013Hz * i)))
+    feedback {
+        ch = ((ch |> mix(R)) * gain + noise(1) * 0.0001
+              |> bpf(tone, 0.6)
+              |> hpf(35Hz, 0.5)
+              |> tanh(1.5)
+              |> delay([3.1ms, 11.7ms, 0.9ms, 29ms]))
+    }
+    out = (ch[0] + ch[2] * 0.5, ch[1] + ch[3] * 0.5) * 0.085
+}
+
+mixer -> out

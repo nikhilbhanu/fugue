@@ -1,0 +1,17 @@
+// Lesson 1, beats: a pattern is a string of time. A `1` is a hit, a `~` is a rest, and the line reads
+// source -> instrument -> speakers.
+tempo = 120bpm
+
+process kick = drums.kick { freq = 50Hz; punch = 0.2; decay = 100ms; drive = 4; level = 0.2 }
+process snare(gate, trig) {
+    cut = param.log(800Hz, 3kHz) 1.8kHz |> smooth(15ms)
+    out = (noise(7) |> bpf(cut, 1.1)) * adsr(1ms, 140ms, 0.0, 12ms, gate, trig) * 0.24
+}
+process hat(gate, trig) {
+    tone = param.log(6kHz, 13kHz) 9kHz |> smooth(8ms)
+    out  = (noise(13) |> bpf(tone, 0.6)) * adsr(1ms, 60ms, 0.0, 5ms, gate, trig) * 0.13
+}
+
+"1 ~ ~ ~ 1 ~ ~ ~" -> kick  -> out
+"~ ~ 1 ~ ~ ~ 1 ~" -> hat   -> out
+"~ ~ ~ ~ 1 ~ ~ ~" -> snare -> out

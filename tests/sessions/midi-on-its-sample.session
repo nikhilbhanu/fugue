@@ -1,0 +1,104 @@
+# What a MIDI device says lands on its own sample, whatever the host's block, and
+# an edit in the middle of it loses nothing.
+blocks 128 100 37 1
+
+# Down on sample 37, and up 91 later. `last` is one sample.
+source gate
+| process v(note, gate, trig, vel) { out = gate * vel }
+| v -> out
+start gate
+midi 37 90 3c 7f
+midi 128 80 3c 00
+play 37
+expect last = 0
+play 1
+expect last = 1
+play 90
+expect last = 1
+play 1
+expect last = 0
+# (64/127) squared, and the pedal holds it until it lifts, on its sample.
+midi 5 b3 40 7f
+midi 6 93 3c 40
+midi 50 83 3c 00
+play 200
+expect last ~ 0.253953 0.000001
+midi 300 b0 40 00      # on another channel: that pedal is not this key's
+play 400
+expect last ~ 0.253953 0.000001
+midi 11 b3 40 00
+play 11
+expect last ~ 0.253953 0.000001
+play 1
+expect last = 0
+
+# Two semitones up is 2 x 8191 / 8192 of one, after 10 ms; the middle is exact.
+source pitch
+| process v(note, gate) {
+|     cut = param.log(100Hz, 10kHz) 2kHz
+|     out = note * gate + cut * (1 - gate)
+| }
+| v -> out
+start pitch
+midi 0 90 45 7f
+midi 100 e0 7f 7f
+play 101
+expect last ~ 440.2 0.1
+play 479
+expect last ~ 493.8763 0.004
+midi 0 e0 00 40
+play 600
+expect last = 440
+# Controller 0 at 64 of 127 of a log knob from 100 to 10,000.
+midi 9 80 45 00
+midi 500 b0 00 40
+play 500
+expect last = 2000
+play 1
+# The first sample of a line of 20 ms.
+expect last ~ 1998.97739 0.01
+play 959
+expect last ~ 1018.29 0.01
+expect knob v.cut ~ 1018.29 0.01
+
+# A key, a bent wheel and a turned knob go over an edit that moves the process and
+# its knob to other places; what was still to come comes.
+source whole
+| process v(note, gate, trig, vel) voices 3 {
+|     cut = param.log(100Hz, 10kHz) 2kHz
+|     out = saw(note) * adsr(0.1ms, 50ms, 0.6, 80ms, gate, trig) * vel |> lpf(cut, 0.7)
+| }
+| v -> out
+source moved
+| process first(gate) {
+|     k   = param.lin(0, 1) 0
+|     out = sine(50Hz) * ar(1ms, 1ms, gate) * k
+| }
+| process v(note, gate, trig, vel) voices 3 {
+|     cut = param.log(100Hz, 10kHz) 2kHz
+|     out = saw(note) * adsr(0.1ms, 50ms, 0.6, 80ms, gate, trig) * vel |> lpf(cut, 0.7)
+| }
+| first -> out
+| v     -> out
+start whole
+twin whole
+midi 11 90 3c 7f
+midi 12 90 40 50
+midi 90 e0 00 60
+midi 333 b0 00 20
+midi 5000 90 43 30
+play 1000
+expect same
+expect loudest > 0.1
+swap moved
+play 3000
+expect same
+expect keys v = 1
+midi 77 e0 00 20
+midi 500 b0 00 70
+midi 2000 b0 7b 00
+play 2000
+expect same
+play 40000
+expect same
+expect last ~ 0 0.000001

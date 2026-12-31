@@ -1,0 +1,52 @@
+// Echoes that spiral up (or down) in pitch and dissolve, each repeat a few Hz further on.
+
+// A single-sideband frequency shifter inside a delay loop. Play sparse single notes.
+// Knobs: `shift` (per pass; above 0 spirals up, below down), `time` (between repeats),
+// `repeats`, `wet`, `volume`, `level`.
+// Its pair of all-passes is a published design (fugue's NOTICE.md).
+process barberpole(in: audio) {
+    trim    = param.lin(0.0, 4.0) 1.0 |> smooth(200ms)
+    raw     = (in |> hpf(70Hz, 0.7)) * trim
+    // ── amp: a clean amp-and-speaker sketch, so the effect is fed an amp and not a bare pickup ──
+    volume  = param.lin(0.5, 10.0) 2.0 |> smooth(20ms)
+    pre     = ((raw * volume * 2.0) |> tape_sat(0.8, 0.3)) |> hpf(100Hz, 0.5)
+    boost   = pre |> peak(480Hz, -6dB, 0.6) |> peak(3kHz, 4dB, 0.7)
+    power   = (boost * 1.2) |> tanh(1.3)
+    x       = (power
+               |> peak(90Hz, 5dB, 2.0)
+               |> hpf(87Hz, 0.5)
+               |> peak(1506Hz, -6.6dB, 4.0)
+               |> peak(2279Hz, 7.2dB, 4.0)
+               |> peak(4680Hz, 8.3dB, 1.92)
+               |> lpf(3517Hz, 1.31)
+               |> lpf(6052Hz, 0.5)) * 0.5
+    shift   = param.lin(-50Hz, 50Hz) 4Hz   |> smooth(50ms)
+    time    = param.lin(50ms, 1.3s)  300ms |> smooth(300ms)
+    repeats = param.lin(0.0, 0.95)   0.75  |> smooth(20ms)
+    ph      = phasor(shift) * 6.2831853
+    // Niemitalo's 90-degree allpass pair, four sections per branch: y = c*(u + y[n-2]) - u[n-2].
+    // Lane 0 = branch 1 (c = a^2 for a = 0.6923878, 0.9360654, 0.9882295, 0.9987488),
+    // lane 1 = branch 2 (a = 0.4021921, 0.8561711, 0.9722910, 0.9952885).
+    // Inside a feedback block every wire reads the others one sample late; both lanes
+    // get the same extra delay, so their phase difference is untouched.
+    feedback {
+        d  = (((x + (@1(a4[0]) * cos(ph) + a4[1] * sin(ph)) * repeats) |> delay(time))
+              |> lpf(6kHz, 0.6))
+            |> hpf(120Hz, 0.6)
+        a1 = [0.47940087, 0.1617585] * ((d, d) + @1(a1)) - @2((d, d))
+        a2 = [0.87621849, 0.73302893] * (a1 + @1(a2)) - @2(a1)
+        a3 = [0.97659759, 0.9453497] * (a2 + @1(a3)) - @2(a2)
+        a4 = [0.99749926, 0.99059916] * (a3 + @1(a4)) - @2(a3)
+    }
+    re    = @1(a4[0])                    // branch 1 carries the extra one-sample delay
+    im    = a4[1]
+    up    = re * cos(ph) + im * sin(ph)  // the upper sideband: + shift moves it up
+    down  = re * cos(ph) - im * sin(ph)  // the other sideband, for width: it moves the other way
+    wet   = param.lin(0.0, 1.5) 0.8 |> smooth(150ms)
+    // the sum is rounded off below full scale, then `level` sets the output
+    level = param.lin(0.0, 1.0) 0.517 |> smooth(100ms)
+    out   = ((((x * 0.8 + up * wet)) |> tanh(1.0)) * level,
+             (((x * 0.8 + (up * 0.6 + down * 0.4) * wet)) |> tanh(1.0)) * level)
+}
+
+live -> barberpole -> out

@@ -1,0 +1,61 @@
+// A hi-hat from shut tight to wide open: six metallic tones and noise.
+//
+// `open` is played like a rhythm, "0 0 0 1" -> hat.open: 0 is shut, 1 rings for `tail`, and the
+// next stroke cuts it. `tick` is the stick. Shut, `snap` is how far the stroke stands over the
+// ring; open, `hold` is how long it stays up before it falls.
+//
+// As it starts it is bright and close. Other hats: the first three are set by hand, the others
+// found by fitting the knobs to recordings (listed in fugue's NOTICE.md):
+//
+//   drums.hat { metal = 0; cutoff = 3.6kHz; color = 6kHz; q = 0.5; tone = 0.7; tick = 0.1; snap = 0.5; decay = 60ms; hold = 0.2; level = 0.12 }  // an analog tick, a narrow band of noise
+//   drums.hat { metal = 0; cutoff = 2kHz; color = 8kHz; q = 0.45; tone = 0.9; tick = 0; snap = 0; decay = 110ms; drive = 1.5; level = 0.04 }  // a short, bright electronic one
+//   drums.hat { freq = 300Hz; cutoff = 700Hz; color = 8kHz; q = 0.6; tone = 0.9; tick = 0; snap = 0; open = 1; tail = 200ms; hold = 0.2; drive = 8; level = 0.02 }  // the same, open: a flat burst
+//   drums.hat { freq = 110Hz; metal = 0.66; cutoff = 110Hz; color = 5.5kHz; tone = 1; tick = 0; snap = 0.74; decay = 390ms; tail = 840ms; hold = 0.39; level = 0.13 }  // a jazz kit
+//   drums.hat { freq = 100Hz; metal = 0.44; cutoff = 320Hz; color = 12kHz; tone = 0.53; tick = 0.41; snap = 0.83; decay = 510ms; hold = 0.21; level = 0.2 }  // tight and dry
+//   drums.hat { freq = 390Hz; metal = 0.25; cutoff = 220Hz; color = 8.8kHz; q = 0; tone = 0.99; tick = 0.98; open = 1; tail = 380ms; hold = 0.43; level = 0.06 }  // not quite shut
+//   drums.hat { freq = 210Hz; metal = 0.41; cutoff = 480Hz; color = 10kHz; q = 0.22; tone = 0.59; tick = 0.99; open = 1; tail = 1.7s; level = 0.13 }  // an old kit, open
+//   drums.hat { freq = 220Hz; metal = 0.55; cutoff = 100Hz; color = 7.9kHz; q = 0; tone = 0.91; tick = 0; snap = 0.45; decay = 31ms; hold = 0.45; level = 0.3 }  // a small home keyboard
+//   drums.hat { freq = 670Hz; metal = 0.32; cutoff = 1.1kHz; color = 12kHz; q = 0.28; tone = 0.66; tick = 0.1; open = 1; tail = 290ms; hold = 0.36; level = 0.1 }  // a synth, open
+
+process hat(trig, vel) {
+    freq   = param.log(100Hz, 1kHz) 250Hz  |> smooth(20ms)
+    metal  = param.lin(0, 1)        0.3    |> smooth(10ms)
+    cutoff = param.log(100Hz, 8kHz) 240Hz  |> smooth(10ms)
+    color  = param.log(2kHz, 14kHz) 6.6kHz |> smooth(30ms)
+    q      = param.lin(0, 1)        0.03   |> smooth(10ms)
+    tone   = param.lin(0, 1)        0.97   |> smooth(30ms)
+    tick   = param.lin(0, 1)        0.02   |> smooth(10ms)
+    snap   = param.lin(0, 1)        0.03   |> smooth(100ms)
+    decay  = param.log(10ms, 1s)    250ms
+    open   = param.lin(0, 1)        0      |> smooth(20ms)
+    tail   = param.log(100ms, 6s)   1.8s
+    hold   = param.lin(0, 1)        0      |> smooth(10ms)
+    drive  = param.lin(0.5, 8)      0.5    |> smooth(30ms)
+    level  = param.lin(0, 0.4)      0.09   |> smooth(50ms)
+
+    ratio = [1.0, 1.4471, 1.617, 1.9265, 2.5028, 2.6637]
+    tones = sum(par(i, 6, square(freq * ratio[i]))) * 0.3
+
+    // Shut, a knock of a third of `decay` over the ring. Open, the ring alone: it swells for some
+    // 20 ms, stays up as `hold` says and is gone in `tail`.
+    long   = decay * pow(tail / decay, open)
+    swell  = 1 - adsr(0s, 40ms, 0, 40ms, 0, trig) * open * 0.7
+    ring   = min(1, adsr(0s, long, 0, long, 0, trig) * pow(10, hold)) * swell
+    knock  = adsr(0s, decay * 0.3, 0, decay * 0.3, 0, trig)
+    stick  = adsr(0s, 2ms, 0, 2ms, 0, trig) * tick * 4
+    struck = lerp(noise(48611), tones, metal) * lerp(ring, knock, snap * (1 - open))
+        + noise(48611) * stick
+
+    // Everything between `cutoff` and `tone`, and a hump at `color` that `q` makes narrow.
+    wide = struck |> hpf(cutoff, 0.7) |> lpf(2kHz * pow(10, tone), 0.7)
+    hump = wide |> bpf(color, 0.5 * pow(12, q))
+
+    // A strike holds its own `vel`, so a drum that rings keeps it under the next one. What still rang
+    // at the old one is let go over 8 ms. `level` is the fader over all of it.
+    dry = tanh(wide * (1 - q) + hump * 4, drive)
+    go  = adsr(0s, 8ms, 0, 8ms, 0, trig)
+    feedback rest = rest + (@1(dry) * (@1(vel) - vel) - rest) * (go >= 1)
+    out = (dry * vel + rest * go) * level
+}
+
+"1*8" -> hat -> out

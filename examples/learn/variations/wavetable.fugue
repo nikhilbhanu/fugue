@@ -1,0 +1,38 @@
+// A variation on `theme.fugue`: a wavetable. The keys read two tables of 4,096 points by the phase of the note, between two points,
+//   and a slow hand crosses from one table to the other. The rest is the same.
+// Listen for: the chords turn from hollow to glassy and back over four bars.
+// Change by hand: `keys.place` to `0` and then to `1` (`0 -> keys.place`): each table alone.
+
+tempo = 96bpm
+
+turn(i, n) = sin(6.2831853 * n * i / 4096)
+hollow = par(i, 4096, turn(i, 1) + turn(i, 3) / 3 + turn(i, 5) / 5 + turn(i, 7) / 7)
+glass  = par(i, 4096, turn(i, 1) * 0.7 + turn(i, 6) * 0.4 + turn(i, 11) * 0.3)
+
+read(t, p) = lerp(t[p], t[p + 1], fract(p))
+
+process kick(gate, trig) {
+    fall = adsr(0s, 60ms, 0, 60ms, gate, trig)
+    out  = sine(48Hz + 130Hz * fall * fall) * adsr(1ms, 220ms, 0, 100ms, gate, trig) * 0.26
+}
+process bass(note, gate, trig) {
+    out = (tri(note) + saw(note) * 0.3 |> lpf(420Hz, 0.3))
+        * adsr(5ms, 200ms, 0.6, 90ms, gate, trig)
+        * 0.24
+}
+process keys(note, gate, trig) voices 4 {
+    place = param.lin(0, 1) 0 |> smooth(30ms)
+    p     = phasor(note) * 4096
+    out   = lerp(read(hollow, p), read(glass, p), place)
+        * adsr(8ms, 500ms, 0.4, 300ms, gate, trig)
+        * 0.08
+}
+
+"1 ~ ~ 1 ~ ~ 1 ~"                                                              -> kick
+"<Dm7 Bbmaj7 Gm7 A7>" |> n("0 ~ 0 ~ 2 ~ 0 3") |> octave(-1)                    -> bass
+"[~ <Dm7 Bbmaj7 Gm7 A7>] <Dm7 Bbmaj7 Gm7 A7> ~ <Dm7 Bbmaj7 Gm7 A7>" |> voicing -> keys
+0.5 - cos(6.2832 * phasor(1 / (bar * 4))) * 0.5                                -> keys.place
+
+kick -> out
+bass -> out
+keys -> out

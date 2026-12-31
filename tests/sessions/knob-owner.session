@@ -1,0 +1,43 @@
+# A knob a route drives is the score's: a hand on it does nothing, at any
+# moment, for a pattern, a signal and a constant alike.
+source pat
+| process v() {
+|     k   = param.lin(0.0, 1.0) 0.25
+|     j   = param.lin(0.0, 1.0) 0.25
+|     out = k + j * 0.0
+| }
+| "0.5 0.5 0.75 0.75" -> v.k
+| v                   -> out
+start pat
+play 100
+refuse-knob v.k 0.9 a line of the score drives this knob
+play 100
+expect knob v.k = 0.5
+# The knob beside it is the hand's.
+knob v.j 0.9
+play 1
+expect knob v.j = 0.9
+source sig
+| process v() {
+|     k   = param.lin(0.0, 1.0) 0.25
+|     out = k
+| }
+| 0.5 + sine(1Hz) * 0.25 -> v.k
+| v                      -> out
+edit held sig 0.5 + sine(1Hz) * 0.25 => 0.75
+start sig
+play 100
+refuse-knob v.k 0.9 a line of the score drives this knob
+swap held
+refuse-knob v.k 0.9 a line of the score drives this knob
+play 100
+expect knob v.k = 0.75
+# Delete the line, and the knob is at its default and the hand's.
+edit free held 0.75 -> v.k => // no line
+swap free
+play 1
+expect knob v.k = 0.25
+knob v.k 0.9
+play 1
+expect knob v.k = 0.9
+refuse-knob v.k 2 range

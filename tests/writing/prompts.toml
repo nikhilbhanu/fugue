@@ -1,0 +1,134 @@
+# What people ask for. Each is handed to a writer word for word, after the cheat
+# sheet. `voices` is the fewest parts the piece can have and still be what was
+# asked for. The prompts are fixed: a change to one makes old results
+# incomparable, so add a new one at the end instead.
+
+[[prompt]]
+id = "01-four-on-the-floor"
+voices = 3
+asks = "A four-on-the-floor house beat at 124 bpm with kick, clap and hats, using the built-in drums."
+
+[[prompt]]
+id = "02-acid-line"
+voices = 1
+asks = "A 16-step acid bassline with some notes accented and a couple of slides."
+
+[[prompt]]
+id = "03-pad-reverb"
+voices = 1
+asks = "A slow pad playing Am, F, C, G, one chord per bar, through a big reverb."
+
+[[prompt]]
+id = "04-arp-echo"
+voices = 1
+asks = "A sixteenth-note arpeggio in D minor with an echo that is in time with the tempo."
+
+[[prompt]]
+id = "05-guitar-effect"
+voices = 1
+asks = "An effect for my guitar: warm overdrive, then tremolo, then a bit of slapback echo. I want a knob for each."
+
+[[prompt]]
+id = "06-generative-ambient"
+voices = 2
+asks = "A generative ambient piece that never quite repeats: slow, sparse and calm."
+
+[[prompt]]
+id = "07-sidechained-pad"
+voices = 2
+asks = "A lush pad that ducks every time the kick hits, like French house."
+
+[[prompt]]
+id = "08-fill-every-fourth-bar"
+voices = 3
+asks = "A rock drum beat with a fill at the end of every fourth bar."
+
+[[prompt]]
+id = "09-filter-sweep"
+voices = 1
+asks = "A techno synth riff whose low-pass filter opens slowly over 8 bars and then starts over."
+
+[[prompt]]
+id = "10-ghost-notes"
+voices = 3
+asks = "A funk drum pattern with quiet ghost notes on the snare between the backbeats."
+
+[[prompt]]
+id = "11-polymeter"
+voices = 3
+asks = "Three parts that loop at different lengths, 3, 4 and 5 steps, so they drift against each other over the same sixteenth-note pulse."
+
+[[prompt]]
+id = "12-intro-and-drop"
+voices = 4
+asks = "A short track with a structure: 4 bars of intro with just a pad, 4 bars of build with hats and a rising noise sweep, then a drop with kick, bass and everything."
+
+[[prompt]]
+id = "13-synth-from-scratch"
+voices = 1
+asks = "Design a synth voice from scratch, without the built-in instruments: two detuned oscillators, a resonant filter with its own envelope, and an amp envelope. Play a melody on it."
+
+[[prompt]]
+id = "14-flanger-from-scratch"
+voices = 1
+asks = "Write my own flanger from scratch with a short modulated delay and feedback, not the built-in one, and run a chord stab through it."
+
+[[prompt]]
+id = "15-lofi-crusher"
+voices = 1
+asks = "A lo-fi effect that lowers the bit depth and the sample rate, with a dry/wet knob, on an electric piano loop."
+
+[[prompt]]
+id = "16-additive-organ"
+voices = 1
+asks = "An organ made by adding eight harmonics, each with its own level, playing a slow chord progression."
+
+[[prompt]]
+id = "17-make-it-swing"
+voices = 3
+asks = "A boom-bap hip hop beat around 88 bpm. Make it swing."
+
+[[prompt]]
+id = "18-call-and-response"
+voices = 2
+asks = "A call and response between a plucked string and a synth lead: one plays a phrase for a bar, the other answers in the next bar. Put one on the left and the other on the right."
+
+[[prompt]]
+id = "19-tape-loop"
+voices = 1
+asks = "Record a synth phrase onto a tape loop and play it back at half speed, and sometimes backwards, underneath the live phrase."
+
+[[prompt]]
+id = "20-automated-kit"
+voices = 3
+asks = "A techno loop with the built-in kick, hat and acid bass where the knobs keep moving: the kick's drive slowly rises, the hat's decay changes every bar and the bass filter wobbles."
+
+[[prompt]]
+id = "21-rain"
+voices = 1
+asks = "Make something that sounds like rain."
+
+[[prompt]]
+id = "22-my-samples"
+voices = 2
+asks = "Load my samples kick.wav and vocal.wav, chop the vocal into 8 slices and play them in a random order over the kick."
+
+[[prompt]]
+id = "23-two-files"
+voices = 2
+asks = "I keep my drums in drums.fugue. Import that file here and add a bassline over it."
+
+[[prompt]]
+id = "24-seven-eight"
+voices = 2
+asks = "A groove in 7/8 with drums and bass."
+
+[[prompt]]
+id = "25-drums-from-scratch"
+voices = 3
+asks = "Synthesize my own kick, snare and hi-hat from oscillators and noise, no built-in drums, and play a breakbeat with them."
+
+[[prompt]]
+id = "26-something-spooky"
+voices = 2
+asks = "Something spooky."

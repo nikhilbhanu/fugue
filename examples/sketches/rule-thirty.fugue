@@ -1,0 +1,24 @@
+// Rule 30 (Wolfram): sixteen cells in a ring. Each looks at itself and its two neighbours and is on or
+// off next time. The row of cells is a chord, the clock makes it a rhythm.
+
+tempo = 112bpm
+
+rule  = [0, 1, 1, 1, 1, 0, 0, 0]  // what comes after 000, 001, 010 ... 111
+scale = [0, 3, 5, 7, 10]
+
+process ring() {
+    tick  = phasor(8 / bar)
+    now   = @1(tick) > tick
+    first = 1 - @1(1)  // on the first sample, one cell is alive
+    feedback {
+        cell = par(i,
+                   16,
+                   latch((rule[4 * cell[mod(i - 1, 16)] + 2 * cell[i] + cell[mod(i + 1, 16)]],
+                          i == 8)[first],
+                         max(now, first)))
+    }
+    pitch = par(i, 16, 110Hz * pow(2, (scale[mod(i, 5)] + 12 * floor(i / 5)) / 12))
+    out   = sum(par(i, 16, sine(pitch[i]) * cell[i] |> pan(i / 7.5 - 1))) * exp(-5 * tick) * 0.13
+}
+
+ring -> out

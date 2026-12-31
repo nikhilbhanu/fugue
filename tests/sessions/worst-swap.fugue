@@ -1,0 +1,55 @@
+// The most a live edit can have to carry, for the two swap timers
+// (`tests/sessions/swap_cost.mjs` and `cargo run --release -p fugue-host
+// --example swap_cost`): eight 2 s delays, eight more behind a knob, a reverb
+// at its largest and a 21 s tape, 10 MB in all. The timers also edit the knobs'
+// ranges, which makes nine of the buffers longer: `0.6s` to `1.3s`, and the tape's
+// `21s` to `43s`, the most it holds. That takes 16 MB.
+
+process pluck(note, gate, trig) {
+    out = saw(note) * adsr(2ms, 300ms, 0.3, 60ms, gate, trig) * 0.2
+}
+
+process held(in: audio) {
+    out = (@96000(in)
+           + @95999(in)
+           + @95998(in)
+           + @95997(in)
+           + @95996(in)
+           + @95995(in)
+           + @95994(in)
+           + @95993(in))
+        * 0.1
+}
+
+process turned(in: audio) {
+    time = param.lin(0.1s, 0.6s) 0.3s
+    out  = (delay(in, time)
+            + delay(in, time * 0.99)
+            + delay(in, time * 0.98)
+            + delay(in, time * 0.97)
+            + delay(in, time * 0.96)
+            + delay(in, time * 0.95)
+            + delay(in, time * 0.94)
+            + delay(in, time * 0.93)) * 0.1
+}
+
+process hall(in: audio) {
+    room = param.lin(0.5, 12.0) 6.0
+    out  = in |> fdn8(room, 3kHz, 0.5)
+}
+
+process looper(in: audio, trig) {
+    len = param.lin(1s, 21s) 20s
+    out = (in |> tape(1.0, len, 0s, 0.5, trig)) * 0.2
+}
+
+"c3 e3 g3 c4" -> pluck
+"1"           -> looper
+pluck         -> held
+pluck         -> turned
+pluck         -> hall
+pluck         -> looper
+held          -> out
+turned        -> out
+hall          -> out
+looper        -> out

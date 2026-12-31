@@ -1,0 +1,150 @@
+---
+source: crates/fugue-compiler/tests/lower.rs
+expression: graph_snapshot(&p)
+---
+Graph {
+    nodes: [
+        Node {
+            id: NodeId(
+                0,
+            ),
+            identity: ContentHash(
+                [
+                    123,
+                    100,
+                    143,
+                    207,
+                    20,
+                    71,
+                    139,
+                    219,
+                ],
+            ),
+            op: Input {
+                idx: 0,
+            },
+            source: SourceLoc {
+                start: 0,
+                end: 63,
+            },
+        },
+        Node {
+            id: NodeId(
+                1,
+            ),
+            identity: ContentHash(
+                [
+                    134,
+                    248,
+                    54,
+                    43,
+                    53,
+                    151,
+                    252,
+                    235,
+                ],
+            ),
+            op: Mem {
+                init: 0.0,
+            },
+            source: SourceLoc {
+                start: 28,
+                end: 51,
+            },
+        },
+        Node {
+            id: NodeId(
+                2,
+            ),
+            identity: ContentHash(
+                [
+                    104,
+                    221,
+                    53,
+                    109,
+                    246,
+                    237,
+                    43,
+                    125,
+                ],
+            ),
+            op: Delay {
+                samples: 4,
+            },
+            source: SourceLoc {
+                start: 46,
+                end: 51,
+            },
+        },
+        Node {
+            id: NodeId(
+                3,
+            ),
+            identity: ContentHash(
+                [
+                    116,
+                    83,
+                    189,
+                    222,
+                    152,
+                    19,
+                    1,
+                    57,
+                ],
+            ),
+            op: Add,
+            source: SourceLoc {
+                start: 41,
+                end: 51,
+            },
+        },
+    ],
+    edges: [
+        Edge {
+            from: NodeId(
+                1,
+            ),
+            to: NodeId(
+                2,
+            ),
+            port: 0,
+        },
+        Edge {
+            from: NodeId(
+                0,
+            ),
+            to: NodeId(
+                3,
+            ),
+            port: 0,
+        },
+        Edge {
+            from: NodeId(
+                2,
+            ),
+            to: NodeId(
+                3,
+            ),
+            port: 1,
+        },
+        Edge {
+            from: NodeId(
+                3,
+            ),
+            to: NodeId(
+                1,
+            ),
+            port: 0,
+        },
+    ],
+    inputs: [
+        NodeId(
+            0,
+        ),
+    ],
+    outputs: [
+        NodeId(
+            3,
+        ),
+    ],
+}

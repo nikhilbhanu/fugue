@@ -1,0 +1,108 @@
+name: check
+
+# Runs on every pull request, and on a push to the trunk so that pull requests
+# start from its cache. One job to a group of `scripts/check.sh`, side by side;
+# the script is the definition of each, here and on a desk.
+# playground.yml, started by hand, publishes the web demo.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: short
+  CHECK_BASE: origin/${{ github.base_ref || 'main' }}
+  # Tests keep their debug checks and render several times faster.
+  CARGO_PROFILE_DEV_OPT_LEVEL: 1
+
+jobs:
+  check:
+    name: ${{ matrix.group }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [test, board, sound, web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the golden notice compares with the base
+      - uses: actions/setup-node@v4
+        if: matrix.group == 'web'
+        with:
+          node-version: '22'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.group }}
+      - run: scripts/ci-tools.sh ${{ matrix.group }}
+      - run: scripts/check.sh ${{ matrix.group }}
+
+  # The Faust oracle, when a stage, the engine or the maths changed.
+  oracle:
+    env:
+      FAUST_VERSION: 2.85.5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # On a push to main the base is main itself, so nothing would count as changed: always run.
+      - id: changed
+        run: echo "run=$([[ "$GITHUB_EVENT_NAME" == pull_request ]] && scripts/check.sh oracle-needed || echo true)" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@v2
+        if: steps.changed.outputs.run == 'true'
+        with:
+          key: oracle
+      - uses: actions/cache/restore@v4
+        id: faust
+        if: steps.changed.outputs.run == 'true'
+        with:
+          path: ~/faust-${{ env.FAUST_VERSION }}
+          key: faust-${{ env.FAUST_VERSION }}-ubuntu-24.04
+      - if: steps.changed.outputs.run == 'true'
+        run: scripts/ci-tools.sh oracle
+      - uses: actions/cache/save@v4
+        if: steps.changed.outputs.run == 'true' && steps.faust.outputs.cache-hit != 'true'
+        with:
+          path: ~/faust-${{ env.FAUST_VERSION }}
+          key: faust-${{ env.FAUST_VERSION }}-ubuntu-24.04
+      - if: steps.changed.outputs.run == 'true'
+        run: scripts/check.sh oracle
+
+  # Not a check: files to listen to, for each piece whose golden row moved.
+  listen:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: moved
+        run: echo "n=$(git diff -U0 "$CHECK_BASE...HEAD" -- scripts/k-gates/golden-renders.txt | grep -c '^+[0-9a-f]' || true)" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@v2
+        if: steps.moved.outputs.n != '0'
+        with:
+          key: listen
+      - if: steps.moved.outputs.n != '0'
+        run: scripts/ci-tools.sh listen
+      - if: steps.moved.outputs.n != '0'
+        run: scripts/check.sh listen
+      - if: steps.moved.outputs.n != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: moved-pieces
+          path: target/listen/
+          retention-days: 7

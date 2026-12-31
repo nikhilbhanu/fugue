@@ -1,0 +1,22 @@
+// comb-filter.fugue — a feedback comb filter (IIR) on a short noise burst.
+//
+// `delay_fb` is a delay with its output fed back into its input; `time` sets
+// the comb period (5 ms ≈ a 200 Hz pitch), `coef` the loop gain per pass
+// (0.95 = a long ringing tail). One burst a second: each hit rings at the
+// comb's pitch.
+
+tempo = 240bpm
+
+process main(gate) {
+    time    = param.log(1ms, 50ms)   5ms
+    coef    = param.lin(0.0, 0.99)   0.95
+    attack  = param.log(0.1ms, 10ms) 1ms
+    release = param.log(1ms, 100ms)  8ms
+
+    burst = noise(11) * ar(attack, release, gate)
+    // at coef 0.95 the comb's gain at its resonant peaks is 1 / (1 − 0.95) = 20;
+    // the 0.18 trim keeps the default render's peak under 0.6 (120 s at 48 kHz)
+    out   = delay_fb(burst, time, coef) * 0.18
+}
+
+"[[1 _ _ ~ ~] ~ ~ ~ ~] ~ ~ ~ ~ ~ ~ ~" -> main -> out

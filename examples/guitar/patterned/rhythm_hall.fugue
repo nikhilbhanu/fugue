@@ -1,0 +1,22 @@
+// A hall that opens only where it is written to, and is silent between: the reverb is a drum part.
+// Try: short stabs on beat one. What you hear after them is the rhythm in the quotes.
+tempo = 96bpm
+
+process hall(in: audio, gate, vel) {
+    tail  = param.lin(0, 0.95)     0.9  |> smooth(20ms)
+    damp  = param.log(1kHz, 12kHz) 5kHz |> smooth(20ms)
+    shut  = param.log(5ms, 300ms)  20ms
+    level = param.lin(0, 3)        1.2  |> smooth(100ms)
+
+    room = (in |> fdn8(1.6, damp, tail), in |> delay(11ms) |> fdn8(1.9, damp, tail))
+    out  = room * (gate |> smooth(10ms) |> smooth(shut)) * vel * level
+}
+process dry(in: audio) {
+    level = param.lin(0, 1) 1 |> smooth(100ms)
+    out   = in * level
+}
+
+"1(5,16)" |> legato(3/4) -> hall
+"[1 0.6 0.8 0.5]"        -> hall.vel
+live                     -> hall -> out
+live                     -> dry  -> out

@@ -1,0 +1,12 @@
+// The library's kick, drums.kick, in its small room.
+// Pots: the kick's freq, bend, sweep and punch.
+tempo = 124bpm
+
+process kick = drums.kick
+process room = fx.room
+
+"1 ~ ~ 1 ~ ~ 1 ~" -> kick
+
+kick -> room
+kick -> out
+room -> out

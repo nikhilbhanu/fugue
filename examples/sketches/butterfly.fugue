@@ -1,0 +1,21 @@
+// Butterfly: Lorenz's weather equations run at the speed of sound. The same three numbers
+// are the tone (x left, y right) and, slowed down, the hand on its filter (z).
+
+process butterfly() {
+    speed = param.log(0.0002, 0.015) 0.006
+    feedback {
+        x = x + speed * 10 * (y - x) + 0.0001 * (abs(x) < 0.0001)
+        y = y + speed * (x * (28 - z) - y)
+        z = z + speed * (x * y - 2.667 * z)
+    }
+    feedback {
+        u = u + 0.00002 * 10 * (v - u) + 0.0001 * (abs(u) < 0.0001)
+        v = v + 0.00002 * (u * (28 - w) - v)
+        w = w + 0.00002 * (u * v - 2.667 * w)
+    }
+    cut = 200Hz + 90Hz * clamp(w, 0, 50)
+    out = ((x / 20 |> dc_block() |> lpf(cut, 0.6)), (y / 27 |> dc_block() |> lpf(cut, 0.6))) * 0.27
+}
+
+0.006 + sine(0.05Hz) * 0.004 -> butterfly.speed
+butterfly                    -> out

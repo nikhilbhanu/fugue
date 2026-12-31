@@ -1,0 +1,82 @@
+# Every kind of route, a poly voice, a send-only voice, a free knob and a
+# three-byte character, with a knob move and an edit that moves every span,
+# adds a voice and drops a route: the manifest, the events, the levels, the
+# knobs and the lit steps, native against wasm.
+source before
+| // ─ three bytes, one character
+| tempo = 107bpm
+|
+| process keys(note, gate) voices 3 {
+|     cut = param.log(100Hz, 8kHz) 1kHz |> smooth(400ms)
+|     out = (saw(note) |> lpf(cut, 0.7)) * ar(5ms, 200ms, gate) * 0.2
+| }
+| process kick(trig) {
+|     level = param.lin(0.0, 1.0) 0.5 |> smooth(300ms)
+|     out   = karplus(220Hz, 0.9, trig) * level
+| }
+| process hat(gate) { out = noise(7) * ar(1ms, 30ms, gate) * 0.1 }
+| process room(in: audio) {
+|     wet = param.lin(0.0, 1.0) 0.3
+|     out = in * wet
+| }
+|
+| holes = "1 [0 0.5] <1 0> 1"
+| lfo   = sine(0.7Hz)
+| "<Am7 Dm7>" |> n("0 ~ [2 1] 4?")                         -> keys
+| "1 ~ 1 [1 1 1]"                                          -> kick
+| "1 0 1 1" |> fast(2) |> degrade_by(0.3) |> every(3, rev) -> hat
+| "200 [800 ~ 400] 3000" |> slow(2)                        -> keys.cut
+| 0.4 + lfo * 0.2                                          -> room.wet
+| hat * holes                                              -> out
+| keys                                                     -> room
+| kick                                                     -> out
+| room                                                     -> out
+source after
+| // ─ three bytes, one character
+| tempo = 107bpm
+|
+| process keys(note, gate) voices 3 {
+|     cut = param.log(100Hz, 8kHz) 1kHz |> smooth(400ms)
+|     out = (saw(note) |> lpf(cut, 0.7)) * ar(5ms, 200ms, gate) * 0.2
+| }
+| // ─ an edit that moves every span, adds a voice and drops a route
+| process extra() {
+|     k   = param.lin(0.0, 1.0) 0.7
+|     out = sine(110Hz) * k * 0.05
+| }
+| process kick(trig) {
+|     level = param.lin(0.0, 1.0) 0.5 |> smooth(300ms)
+|     out   = karplus(220Hz, 0.9, trig) * level
+| }
+| process hat(gate) { out = noise(7) * ar(1ms, 30ms, gate) * 0.1 }
+| process room(in: audio) {
+|     wet = param.lin(0.0, 1.0) 0.3
+|     out = in * wet
+| }
+|
+| holes = "1 [0 0.5] <1 0> 1"
+| lfo   = sine(0.7Hz)
+| "<Am7 Dm7>" |> n("0 ~ [2 1] 4?")  -> keys
+| "1 ~ <1 0> [1 1]"                 -> kick
+| "200 [800 ~ 400] 3000" |> slow(2) -> keys.cut
+| 0.4 + lfo * 0.2                   -> room.wet
+| "1*8"                             -> hat
+| hat * holes                       -> out
+| keys                              -> room
+| kick                              -> out
+| room                              -> out
+| extra                             -> out
+start before
+play 300b
+expect loudest > 0.1
+expect step kick.trig = ~
+expect knob room.wet ~ 0.4 0.2
+knob kick.level 1
+play 6b
+expect knob kick.level > 0.5
+swap after
+expect structural = 0
+play 300b
+expect peak extra ~ 0.035 0.001
+expect knob kick.level = 1
+expect knob room.wet ~ 0.4 0.2

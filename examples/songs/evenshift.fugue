@@ -1,0 +1,274 @@
+// evenshift.fugue — a full arrangement built on the analog-poly voice, put in
+// a room and shifted off the grid.
+//
+// The voice is `synth.analog_poly`'s (`fugue-play --library synth.analog_poly`
+// prints it); here it is set darker — triangle osc 1 against a pulse osc 2
+// that steps by the bar (unison, one octave up, two, one), no
+// filter-envelope sweep, long releases (3.3 s amp, 4.8 s filter) — and
+// it feeds two sends: an eight-lane bank reverb (`verb`) and a
+// single-sideband frequency shifter (`shifter`, a
+// Hilbert pair driving a ring-mod plus feedback echo), which is what the
+// name is about.
+//
+// Under it: a deep `drums.kick` with a noise snare and hat, and a
+// bass that sidechains to the kick while the pad sidechains to the bass —
+// `kick -> bass.duck`, `bass -> poly.duck` — so the low end takes turns.
+//
+// The groove is deliberately unstable: `swing_by` on the hats, `degrade_by`
+// thinning them, `chunk` reworking one slot of the bass and the pad line at a
+// time, `every(3, off(0, rev))` stacking a reversed copy of the pad line every
+// third cycle.
+//
+// Arm `poly` in the playground to play it from a MIDI keyboard.
+
+tempo = 96bpm
+
+process poly(note, gate, trig, duck: audio) voices 6 {
+    // ── oscillators ── shape: 0 = triangle, 1 = sawtooth, 2 = pulse ──────
+    shape1 = param.lin(0.0, 2.0)   0.0
+    shape2 = param.lin(0.0, 2.0)   2.0
+    pw     = param.lin(0.05, 0.95) 0.8     // pulse width, both oscs
+    det2   = param.lin(0.25, 4.0)  4.0     // osc 2 interval (ratio; 2 = +oct)
+    fine2  = param.lin(0.97, 1.03) 1.0035  // osc 2 fine, ±50 cents (+6c default)
+    slop   = param.lin(0.0, 1.0)   0.22    // vintage drift, up to ±1 semitone
+
+    // ── mixer ────────────────────────────────────────────────────────────
+    osc1_lvl  = param.lin(0.0, 1.0) 0.85
+    osc2_lvl  = param.lin(0.0, 1.0) 0.85
+    sub_lvl   = param.lin(0.0, 1.0) 0.35
+    noise_lvl = param.lin(0.0, 1.0) 0.0
+    mix_drive = param.lin(0.5, 6.0) 2.0  // overdrive into the filters
+
+    // ── filters ── one envelope, two bipolar amounts, like the panel ─────
+    hp_cut = param.log(20Hz, 4kHz)  302Hz    |> smooth(12ms)
+    hp_res = param.lin(0.0, 0.9)    0.30
+    hp_env = param.lin(-1.0, 1.0)   0.0   // filter env → HPF, bipolar
+    lp_cut = param.log(30Hz, 18kHz) 2663.7Hz |> smooth(20ms)
+    lp_res = param.lin(0.0, 1.0)    0.3   // self-oscillates near 1
+    lp_env = param.lin(-1.0, 1.0)   0.00  // filter env → LPF, bipolar
+    track  = param.lin(0.0, 1.0)    0.5   // keyboard tracking (0 / half / full)
+
+    // ── envelopes ── fast enough to click at their minimum ───────────────
+    f_atk = param.log(0.5ms, 8s) 271ms
+    f_dec = param.log(1ms, 10s)  584ms
+    f_sus = param.lin(0.0, 1.0)  0.6
+    f_rel = param.log(1ms, 10s)  4832ms
+    a_atk = param.log(0.5ms, 8s) 10ms
+    a_dec = param.log(1ms, 10s)  496ms
+    a_sus = param.lin(0.0, 1.0)  0.6
+    a_rel = param.log(1ms, 10s)  3315ms
+
+    // ── lfo ── one per voice, all in the same phase ─────────────────────
+    lfo_rate  = param.log(0.05Hz, 20Hz) 0.4Hz
+    lfo_pitch = param.lin(0.0, 1.0)     0.0  // vibrato, ±1 semitone at full
+    lfo_pw    = param.lin(0.0, 1.0)     0.0
+    lfo_lp    = param.lin(0.0, 1.0)     0.00
+    lfo_amp   = param.lin(0.0, 1.0)     0.0  // tremolo
+
+    // ── poly-mod ── sources: filter env, osc 2 · bipolar amounts ─────────
+    pm_env_osc1  = param.lin(-1.0, 1.0) 0.0  // env → osc 1 pitch (sync-sweep gesture)
+    pm_env_pw    = param.lin(-1.0, 1.0) 0.0  // env → osc 1 pulse width
+    pm_osc2_osc1 = param.lin(-1.0, 1.0) 0.0  // osc 2 → osc 1 pitch (FM growl)
+    pm_osc2_lp   = param.lin(-1.0, 1.0) 0.0  // osc 2 → LPF (audio-rate wobble)
+
+    // ── wiring ───────────────────────────────────────────────────────────
+    wob  = sine(lfo_rate)
+    fenv = adsr(f_atk, f_dec, f_sus, f_rel, gate, trig)
+    vib  = 1.0 + wob * (lfo_pitch * 0.059)
+
+    // slop: a slow random walk per oscillator (τ ≈ 1 s, unit variance);
+    // × 0.018 below ⇒ σ ≈ 30 cents at full knob, outliers ≈ ±1 semitone
+    drift1 = (noise(11) |> onepole_lp(0.99998)) * 550.0
+    drift2 = (noise(23) |> onepole_lp(0.99998)) * 550.0
+
+    // osc 2 first — it is a poly-mod source for osc 1
+    f2    = note * det2 * fine2 * vib * (1.0 + drift2 * (slop * 0.018))
+    t2a   = clamp(shape2, 0.0, 1.0)
+    t2b   = clamp(shape2 - 1.0, 0.0, 1.0)
+    pw2m  = pw + wob * (lfo_pw * 0.3)
+    o2mid = tri(f2) * (1.0 - t2a) + saw(f2) * t2a
+    osc2  = o2mid * (1.0 - t2b) + pulse(f2, pw2m) * t2b
+
+    // osc 1 — poly-mod destination: pitch and pulse width
+    f1    = note * vib * (1.0 + drift1 * (slop * 0.018))
+        + fenv * (pm_env_osc1 * 3.0) * note
+        + osc2 * (pm_osc2_osc1 * 2.0) * note
+    t1a   = clamp(shape1, 0.0, 1.0)
+    t1b   = clamp(shape1 - 1.0, 0.0, 1.0)
+    pw1m  = pw + wob * (lfo_pw * 0.3) + fenv * (pm_env_pw * 0.35)
+    o1mid = tri(f1) * (1.0 - t1a) + saw(f1) * t1a
+    osc1  = o1mid * (1.0 - t1b) + pulse(f1, pw1m) * t1b
+
+    sub = tri(f1 * 0.5)
+    nz  = noise(5)
+
+    mixed = ((osc1 * osc1_lvl + osc2 * osc2_lvl + sub * sub_lvl + nz * noise_lvl) * 0.35)
+        |> tanh(mix_drive)
+
+    // HPF → LPF, the shared envelope scaled per filter
+    hpc = hp_cut + fenv * (hp_env * 2.5kHz)
+    lpc = lp_cut
+        + fenv * (lp_env * 8kHz)
+        + (note - 261.6Hz) * track
+        + wob * (lfo_lp * 3kHz)
+        + osc2 * (pm_osc2_lp * 4kHz)
+    flt = mixed |> hpf(hpc, hp_res) |> ladder(lpc, lp_res)
+
+    aenv = adsr(a_atk, a_dec, a_sus, a_rel, gate, trig)
+    trem = 1.0 - (wob * 0.5 + 0.5) * lfo_amp
+    out  = flt * aenv * trem * clamp(1.0 - 3 * env_follow(duck, 300ms), 0.0, 1.0) * 0.3
+}
+
+H8 = hadamard(8)
+W  = [[1, 0, 1, 0, 1, 0, 1, 0],
+      [0, 1, 0, 1, 0, 1, 0, 1]]
+
+// ── verb — a wet-only parallel send: the bank reverb of
+// songs/stillwater.fugue, returned alongside the dry instrument.
+process verb(in: audio) {
+    g    = param.lin(0.0, 0.95)    0.83   |> smooth(20ms)  // tail feedback gain
+    damp = param.log(500Hz, 12kHz) 8.1kHz |> smooth(15ms)  // per-line HF damping
+    wet  = param.lin(0.0, 0.5)     0.17   |> smooth(50ms)
+
+    // four diffuser stages: fan → per-lane delays → polarity → H₈
+    s1 = in |> fan(8) |> delay([7ms, 3ms, 12ms, 5ms, 14ms, 2ms, 10ms, 6ms]) |> mix(H8)
+    s2 = (s1 |> delay([23ms, 13ms, 29ms, 17ms, 11ms, 26ms, 15ms, 21ms]))
+            * [1, -1, 1, 1, -1, 1, -1, 1]
+        |> mix(H8)
+    s3 = (s2 |> delay([42ms, 55ms, 29ms, 49ms, 33ms, 59ms, 38ms, 51ms]))
+            * [-1, 1, 1, -1, 1, -1, 1, 1]
+        |> mix(H8)
+    s4 = (s3 |> delay([78ms, 61ms, 104ms, 88ms, 69ms, 96ms, 58ms, 110ms]))
+            * [1, 1, -1, 1, -1, 1, 1, -1]
+        |> mix(H8)
+
+    // the tank: one width-8 feedback bank
+    feedback {
+        y = delay(s4 + lpf(y |> mix(H8), damp, 0.5) * g,
+                  [120ms, 128ms, 139ms, 149ms, 158ms, 172ms, 184ms, 198ms])
+    }
+
+    out = (y |> mix(W)) * wet + (s1 |> mix(W)) * 0.05
+}
+
+process shifter(in: audio) {
+    shift     = param.log(0.1Hz, 800Hz) 4.4Hz |> smooth(100ms)
+    echo_time = param.lin(40ms, 800ms)  161ms |> smooth(15ms)
+    echo_fb   = param.lin(0.0, 0.98)    0.88  |> smooth(100ms)
+    sideband  = param.lin(0.0, 1.0)     1.00  |> smooth(20ms)
+    wet       = param.lin(0.0, 1.0)     1.00  |> smooth(50ms)
+    level     = param.lin(0.0, 1.0)     0.39  |> smooth(30ms)
+
+    dry = in
+
+    // ── Hilbert pair — symmetric 6+6 allpass cascade ─────────────
+    xi = dry
+        |> allpass_fc(52Hz)
+        |> allpass_fc(146Hz)
+        |> allpass_fc(480Hz)
+        |> allpass_fc(1.7kHz)
+        |> allpass_fc(5.7kHz)
+        |> allpass_fc(19kHz)
+    xq = dry
+        |> allpass_fc(21Hz)
+        |> allpass_fc(72Hz)
+        |> allpass_fc(300Hz)
+        |> allpass_fc(890Hz)
+        |> allpass_fc(3.2kHz)
+        |> allpass_fc(10kHz)
+
+    // ── carriers — sin from sine, cos from sin |> allpass_fc(f) ──
+    s_car = sine(shift)
+    c_car = s_car |> allpass_fc(shift)
+
+    // ── sideband mix ─────────────────────────────────────────────
+    sb      = 1.0 - 2.0 * sideband
+    shifted = xq * s_car * sb - xi * c_car
+
+    // ── echo — single delay tap with feedback ────────────────────
+    // Pre-attenuate slightly so a fully-wet, high-feedback setting stays bounded.
+    echo = delay_fb(shifted * 0.9, echo_time, echo_fb)
+
+    // ── wet/dry against the dry source ───────────────────────────
+    out = (dry * (1.0 - wet) + echo * wet) * 0.5 * level
+}
+
+process kick = drums.kick {
+    freq  = 50Hz
+    bend  = 3.8
+    sweep = 90ms
+    punch = 0.1
+    body  = 0
+    decay = 210ms
+    snap  = 0
+    hold  = 0.3
+    tick  = 0
+    air   = 0
+    tone  = 0
+    drive = 1.5
+    level = 0.275
+}
+
+process hat(gate, trig) {
+    tone = param.log(6kHz, 13kHz) 9kHz |> smooth(8ms)
+    out  = (noise(13) |> bpf(tone, 0.8) |> pan(0.2)) * adsr(1ms, 60ms, 0.0, 5ms, gate, trig) * 0.1
+}
+
+process snare(gate, trig) {
+    cut = param.log(800Hz, 3kHz) 1.3kHz |> smooth(15ms)
+    out = (noise(7) |> bpf(cut, 1.1) |> tape_sat(1.7, 0.7))
+        * adsr(1ms, 140ms, 0.05, 700ms, gate, trig)
+        * 0.2
+}
+
+process bass(note, gate, trig, duck: audio) {
+    cut  = param.log(60Hz, 800Hz) 222Hz |> smooth(10ms)
+    body = square(note * 0.5) + karplus(note, 0.999, trig) + sine(note * 1.4978)
+        |> ladder(cut, 0.9)
+        |> tanh(3.8)
+    out  = body
+        * adsr(28ms, 100ms, 0.45, 500ms, gate, trig)
+        * clamp(1.0 - 5 * env_follow(duck, 500ms), 0.0, 1.0)
+        * 0.10
+}
+
+"1 ~ ~ <[1 1*2] 1>"         -> kick
+"~ <1*3 ~ > ~ <[~ 1*4] ~ >" -> snare
+"1*16"
+    |> swing_by(2/100, 4)
+    |> every(2, fast(2))
+    |> degrade_by(0.666)
+-> hat
+
+"0 _ ~ <4*6 6*3> _ _ ~ <4 7>"
+    |> scale("Eb:aeolian")
+    |> octave(-1)
+    |> chunk(2, early(2))
+-> bass
+
+"0 _ [4 _] 3 7 [6 4] 3 <1 4>"
+    |> scale("Eb:minor")
+    |> octave(-1)
+    |> fast(1)
+    |> chunk(4, palindrome)
+    |> every(3, off(0, rev))
+-> poly
+
+1200Hz + sine(0.1Hz) * 500Hz -> poly.lp_cut
+400Hz + sine(0.05Hz) * 100Hz -> bass.cut
+"<4.4 ~ ~ 800>"              -> shifter.shift
+"<0.161 0.05>" |> slow(2)    -> shifter.echo_time
+"<1.0 2.0 4.0 2.0>"          -> poly.det2
+
+poly -> shifter
+poly -> verb
+kick -> bass.duck
+bass -> poly.duck
+
+poly    * 0.78 -> out
+bass    * 0.78 -> out
+kick    * 0.78 -> out
+snare   * 0.78 -> out
+hat     * 0.78 -> out
+verb    * 0.78 -> out
+shifter * 0.78 -> out

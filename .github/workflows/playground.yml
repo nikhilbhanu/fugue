@@ -1,0 +1,108 @@
+name: playground
+
+# Publishes the web demo to fugue.fm. Nothing is published until someone starts this
+# by hand (Actions → playground → Run workflow), and it acts only on `main`.
+#
+# It builds the page, holds the wasm engine to the native one and runs the page's tests
+# in Chromium (`scripts/check.sh web`, as check.yml does), then the browser tests of that
+# same build in Chromium, Firefox and WebKit. A failure in Firefox or WebKit is reported
+# and stops nothing. If all the rest passes, the built page is committed to the `site`
+# branch, which GitHub Pages serves.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playground
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and gates
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: playground-build
+      - run: scripts/ci-tools.sh web
+      # K-WASM-Parity builds the page (`build.sh --release`); what it tested is what is uploaded.
+      - run: scripts/check.sh web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: host/web/static/
+          retention-days: 1
+
+  # macOS, whose WebKit is the nearest to Safari there is here, and whose runners
+  # have a sound device: without one an AudioContext may never run.
+  browsers:
+    name: Browser tests (${{ matrix.browser }})
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.browser != 'chromium' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chromium, projects: --project=chromium --project=mobile-chromium }
+          - { browser: firefox, projects: --project=firefox }
+          - { browser: webkit, projects: --project=webkit --project=mobile-webkit }
+    defaults:
+      run:
+        working-directory: tests/playground
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: host/web/static/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx playwright install ${{ matrix.browser }}
+      - run: |
+          python3 -m http.server --directory ../../host/web/static 8765 >/dev/null 2>&1 &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -sSf -o /dev/null http://localhost:8765/
+          npx playwright test --reporter=list ${{ matrix.projects }}
+
+  publish:
+    name: Commit the built page to `site`
+    needs: [build, browsers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: site
+          path: site
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: static
+      # The branch keeps its own CNAME and README.md. Without `.nojekyll` Pages would
+      # turn llm.md, which the page fetches, into HTML.
+      - run: |
+          test -f static/index.html && test -f static/fugue_wasm_bg.wasm
+          rsync -a --delete --exclude=/.git --exclude=/CNAME --exclude=/README.md \
+            --exclude=.gitignore --exclude='*.d.ts' static/ site/
+          touch site/.nojekyll
+          cd site
+          grep -qx fugue.fm CNAME
+          git add -A
+          if git diff --cached --quiet; then echo "site already has this page"; exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='github-actions[bot]@users.noreply.github.com' \
+            commit -qm "The page as built from ${GITHUB_SHA::7}"
+          git push origin HEAD:site

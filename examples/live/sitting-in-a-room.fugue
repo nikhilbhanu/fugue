@@ -1,0 +1,29 @@
+// Sitting in a room: say something, then be quiet. The room plays it back to itself, over
+// and over, until only the room is left (Alvin Lucier). Speakers on, not headphones.
+//   fugue-play examples/live/sitting-in-a-room.fugue --input
+// With no microphone a phrase on a string is the sentence, and `walls` at 1 is a room inside the
+// file, so it can be heard on headphones. With a real room, set `walls` to 0 and take out `phrase`.
+
+tempo = 80bpm
+
+// four echoes off the walls: what they favour is what is left in the end
+room(x) = x * 0.4 + sum(x |> delay([7.1ms, 11.3ms, 17.9ms, 23.7ms])) * 0.25
+
+process again(mic: audio) {
+    walls = param.step(0, 1) 1
+    feedback {
+        let heard = @432000((mic |> hpf(60Hz, 0.7)) + room(said) * walls)  // nine seconds ago
+        let level = heard |> env_follow(400ms)
+        said      = heard * clamp(0.12 / max(level, 0.01), 0, 4) * 0.5 |> tanh(1)
+    }
+    out = said * 0.8
+}
+process phrase = synth.pluck { level = 0.35 }
+
+// said once a minute
+"<[[~ e3 g3 a3] [b3 ~ a3 d4]] ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~>" -> phrase
+
+live   -> again
+phrase -> again
+phrase -> out
+again  -> out

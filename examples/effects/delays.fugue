@@ -1,0 +1,36 @@
+// delays.fugue — two ways to use a delay: an echo that feeds itself, and one delay for each side.
+//
+// The same pluck goes to `echo` in one bar and to `sides` in the next, in turn.
+//   echo  — one `feedback` loop: what comes out goes back in at `repeats`, so each echo
+//           is that much quieter than the last. 450 ms is a dotted eighth at this tempo.
+//   sides — two such loops, 300 ms on the left and 450 ms on the right. `out = (l, r)` sends
+//           one to each side, so the echoes fall out of step and hop between them.
+// To hear one of them alone, change its mask to `"1"` and the other's to `"0"`.
+
+tempo = 100bpm
+
+process pluck(note, gate, trig) {
+    bright = param.log(300Hz, 8kHz) 2.2kHz |> smooth(20ms)
+    out    = (saw(note) |> lpf(bright, 0.4)) * adsr(2ms, 300ms, 0, 60ms, gate, trig) * 0.5
+}
+
+process echo(in: audio) {
+    time    = param.log(50ms, 800ms) 450ms |> smooth(100ms)
+    repeats = param.lin(0, 0.85)     0.55  |> smooth(50ms)
+    feedback y = in + (y |> delay(time)) * repeats
+    out     = y
+}
+
+process sides(in: audio) -> (audio, audio) {
+    left    = param.log(50ms, 800ms) 300ms |> smooth(100ms)
+    right   = param.log(50ms, 800ms) 450ms |> smooth(100ms)
+    repeats = param.lin(0, 0.85)     0.55  |> smooth(50ms)
+    feedback l = in + (l |> delay(left)) * repeats
+    feedback r = in + (r |> delay(right)) * repeats
+    out     = (l, r)
+}
+
+"<[a3 ~ c4 e4 ~ ~ ~ ~] [a3 ~ c4 g4 ~ ~ ~ ~] [f3 ~ a3 e4 ~ ~ ~ ~] [g3 ~ b3 d4 ~ ~ ~ ~]>" -> pluck
+
+pluck * "<1 0>" -> echo  -> out
+pluck * "<0 1>" -> sides -> out

@@ -1,0 +1,34 @@
+// A variation on `theme.fugue`: picking by a signal. The bass is given strikes and no notes. It counts them, and picks from
+//   `steps` and `roots` by the count; `(a, b)[test]` opens its filter on every third. The rest is the same.
+// Listen for: a bass that never stops, with a bright note that falls in a new place in each bar.
+// Change by hand: `"1*8"` to `"1*12"`, and the bass goes to triplets.
+
+tempo = 96bpm
+
+steps = [0, 0, 12, 0, 7, 10, 12, 3]
+roots = [0, -4, -7, -5]
+
+process kick(gate, trig) {
+    fall = adsr(0s, 60ms, 0, 60ms, gate, trig)
+    out  = sine(48Hz + 130Hz * fall * fall) * adsr(1ms, 220ms, 0, 100ms, gate, trig) * 0.26
+}
+process bass(gate, trig) {
+    feedback n = n + trig
+    freq = 73.42Hz * pow(2, (roots[(n - 1) / 8] + steps[n - 1]) / 12)
+    cut  = (300Hz, 1.6kHz)[mod(n, 3) == 1] |> smooth(3ms)
+    out  = (tri(freq) + saw(freq) * 0.3 |> lpf(cut, 0.4))
+        * adsr(2ms, 260ms, 0, 200ms, gate, trig)
+        * 0.24
+}
+process keys(note, gate, trig) voices 4 {
+    env = adsr(8ms, 500ms, 0.4, 300ms, gate, trig)
+    out = (saw(note) |> lpf(500Hz + 1.8kHz * env, 0.4)) * env * 0.11
+}
+
+"1 ~ ~ 1 ~ ~ 1 ~"                                                              -> kick
+"1*8"                                                                          -> bass
+"[~ <Dm7 Bbmaj7 Gm7 A7>] <Dm7 Bbmaj7 Gm7 A7> ~ <Dm7 Bbmaj7 Gm7 A7>" |> voicing -> keys
+
+kick -> out
+bass -> out
+keys -> out

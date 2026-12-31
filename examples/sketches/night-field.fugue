@@ -1,0 +1,32 @@
+// Night field: twenty-four insects, a frog and some wind, each at its own place around
+// your head. Runs for as long as you like and never does the same thing twice. Headphones.
+
+process crickets() {
+    // a scatter that never clumps: steps of the golden ratio, wrapped into 0 to 1
+    u     = par(i, 24, fract(i * 0.618))
+    side  = par(i, 24, fract(i * 0.755))                      // 0 is far left, 1 far right
+    chirp = phasor(0.45Hz + 0.3Hz * u)
+    pulse = pow(max(sine(26Hz + 8Hz * u), 0), 2) * (chirp < 0.25)
+    calm  = clamp(sine(0.03Hz + 0.04Hz * u) * 2 + 0.6, 0, 1)  // now and then one falls silent
+    x     = sine(4kHz + 900Hz * u) * pulse * calm * 0.1
+    // nearer ear louder and sooner
+    out   = (sum(x * cos(side * 1.5708) |> delay(0.05ms + 0.6ms * side)),
+             sum(x * sin(side * 1.5708) |> delay(0.65ms - 0.6ms * side)))
+}
+process frog() {
+    croak = phasor(0.31Hz)
+    x     = (saw(95Hz) |> bpf(520Hz + 200Hz * croak, 0.8))
+        * pow(max(sine(24Hz), 0), 2)
+        * (croak < 0.18)
+        * 0.5
+    out   = x |> binaural(-0.45, -0.2)
+}
+process wind() {
+    gust = 0.5 + 0.5 * sine(0.05Hz) * sine(0.013Hz)
+    out  = (noise_pink(8) |> bpf(300Hz + 500Hz * gust, 0.3)) * gust * 0.24
+        |> binaural(sine(0.02Hz), 0.3)
+}
+
+crickets -> out
+frog     -> out
+wind     -> out

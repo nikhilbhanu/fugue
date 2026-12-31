@@ -1,0 +1,35 @@
+# The page's limiter: a song well under -1 dBTP goes by untouched. One far over it comes
+# out at 0.8726: -1.17 dB, and 0.014 that the standard's filter reads over at 220 Hz. The meter
+# and the audio before it still say how loud it was. An edit swapped in while it holds
+# does not let a peak through.
+# The ceiling is read to 0.00001, as the level is: the short sine formula put one peak 0.0000013 over
+# the old bound, which was the old sine's own last bits.
+source quiet
+| process v() { out = sine(220Hz) * 0.5 }
+| v -> out
+edit hot quiet 0.5 => 3.5
+edit hotter hot 3.5 => 5.0
+start quiet
+limit
+play 1c
+expect speakers = 0.5
+expect reduction = 0
+swap hot
+play 1c
+expect speakers ~ 0.8726172 0.00001
+expect speakers < 0.8726273
+expect reduction ~ 12.065 0.01
+expect loudest ~ 3.5 0.001
+expect peak out ~ 3.5 0.001
+swap hotter fade
+play 1b
+expect speakers < 0.8726273
+expect reduction > 11
+play 1c
+expect speakers < 0.8726273
+expect reduction ~ 15.163 0.01
+swap quiet
+play 1c                         # it lets go: held 20 ms, then 100 ms
+play 1c
+expect reduction = 0
+expect speakers = 0.5

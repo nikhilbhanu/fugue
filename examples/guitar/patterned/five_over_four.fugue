@@ -1,0 +1,16 @@
+// A filter that plays a tune of five notes in sixteenths, while its ring goes round in four: they meet every five bars.
+// Try: a droning low string, or slow full chords. Edit either row and the way they pass each other changes.
+tempo = 100bpm
+
+process steps(in: audio) {
+    cut   = param.log(100Hz, 6kHz) 800Hz |> smooth(6ms)
+    ring  = param.lin(0.5, 14)     4     |> smooth(100ms)
+    dry   = param.lin(0, 1)        0.3   |> smooth(20ms)
+    level = param.lin(0, 2)        1     |> smooth(100ms)
+
+    out = (in * dry + (in |> bpf(cut, ring))) * level
+}
+
+"<a3 e4 c5 g4 d6>" |> fast(16) -> steps.cut
+"<2 6 3 12>" |> fast(4)        -> steps.ring
+live                           -> steps -> out

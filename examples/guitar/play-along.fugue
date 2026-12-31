@@ -1,0 +1,65 @@
+// Play along in A minor: your guitar over a slow, swung blues-rock loop. Try A minor pentatonic.
+tempo = 88bpm
+
+process guitar = rig.texas_blues { drive = 0.35; bass = 0.7; bright = 0; level = 0.042 }
+process kick = drums.kick {
+    freq  = 48Hz
+    bend  = 0
+    punch = 0.1
+    body  = 0.35
+    decay = 130ms
+    snap  = 0.94
+    tick  = 1
+    color = 1.6kHz
+    air   = 0
+    drive = 5
+    level = 0.127
+}
+process snare = drums.snare {
+    freq   = 200Hz
+    bend   = 0
+    ring   = 140ms
+    wires  = 0.7
+    decay  = 125ms
+    snap   = 0.2
+    tick   = 0.2
+    q      = 0.1
+    cutoff = 1.2kHz
+    tone   = 1
+    drive  = 1.3
+    level  = 0.125
+}
+process hat = drums.hat {
+    metal  = 0
+    cutoff = 3.6kHz
+    color  = 6kHz
+    q      = 0.5
+    tone   = 0.7
+    tick   = 0.1
+    snap   = 0.5
+    decay  = 60ms
+    hold   = 0.2
+    level  = 0.101
+}
+process bass = synth.acid_bass { cutoff = 500Hz; q = 0.2; env_amt = 1.5; level = 0.36 }
+process keys = synth.keys { cutoff = 700Hz; level = 0.32 }
+process room = fx.room { level = 0.25 }
+
+// Your guitar goes through the rig, with a little room. Too loud or quiet? Change guitar's level.
+live   -> guitar -> out
+guitar -> room   -> out
+
+// The backing: two bars of Am7, one of Dm7, one of Em7. The keys stay low and to the left.
+"1 ~ ~ 1 1 ~ ~ ~" |> swing_by(1/6, 4) -> kick
+"~ 1 ~ 1"                             -> snare
+"1*8" |> swing_by(1/6, 4)             -> hat
+"<[a1 ~ a1 c2 ~ d2 e2 ~] [a1 ~ a1 g1 ~ a1 c2 ~] [d2 ~ d2 f2 ~ d2 c2 ~] [e2 ~ e2 g2 ~ e2 b1 ~]>"
+    |> swing_by(1/6, 4)
+-> bass
+"<Am7 Am7 Dm7 Em7>" |> voicing -> keys
+
+kick              -> out
+snare             -> out
+hat  |> pan(0.3)  -> out
+bass              -> out
+keys |> pan(-0.3) -> out

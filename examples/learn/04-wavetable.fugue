@@ -1,0 +1,67 @@
+// Wavetables: four single cycles of 4,096 points, made by arithmetic, and a hand that crosses them.
+// Listen for: a held chord goes from flute through reed and vowel to glass, and the next one goes back, with
+//   no filter anywhere. The bass is the same four tables with the hand on a pattern: each note takes another.
+// Change by hand: put `// ` before the `-> pad.place` line and the chords stand still, all flute.
+// Listen for 50 seconds.
+
+tempo = 76bpm
+
+// point `i` of a sine that goes round `n` times in the table: overtone `n` of the note
+turn(i, n) = sin(6.2831853 * n * i / 4096)
+
+flute = par(i, 4096, turn(i, 1) + turn(i, 2) * 0.12)
+reed  = par(i, 4096, sum(par(k, 10, turn(i, 2 * k + 1) / (2 * k + 1))))
+vowel = par(i, 4096, (turn(i, 1) * 0.4
+                      + turn(i, 3) * 0.3
+                      + turn(i, 4) * 0.8
+                      + turn(i, 5)
+                      + turn(i, 6) * 0.7
+                      + turn(i, 12) * 0.25
+                      + turn(i, 13) * 0.45
+                      + turn(i, 14) * 0.25) * 0.45)
+glass = par(i, 4096, (turn(i, 1) + turn(i, 7) * 0.5 + turn(i, 11) * 0.3 + turn(i, 18) * 0.2) * 0.7)
+
+// a table read between two of its points
+read(t, p) = lerp(t[p], t[p + 1], fract(p))
+
+// `place` goes from 0 to 3, and picks the two tables it stands between
+wave(f, place) {
+    p   = phasor(f) * 4096
+    all = (read(flute, p), read(reed, p), read(vowel, p), read(glass, p))
+    at  = clamp(place, 0, 2.999)
+    out = lerp(all[at], all[at + 1], fract(at))
+}
+
+process pad(note, gate, trig) voices 5 {
+    place = param.lin(0, 3) 0 |> smooth(30ms)
+    env   = adsr(500ms, 1s, 0.8, 1.6s, gate, trig)
+    out   = (wave(note, place), wave(note * 1.004, place + 0.15)) * env * 0.043
+}
+process bass(note, gate, trig) {
+    place = param.lin(0, 3) 0 |> smooth(150ms)
+    out   = wave(note, place) * adsr(5ms, 300ms, 0.6, 120ms, gate, trig) * 0.17
+}
+process kick = drums.kick {
+    freq  = 50Hz
+    bend  = 0
+    punch = 0.2
+    decay = 180ms
+    drive = 4
+    level = 0.17
+}
+process hat = drums.hat { decay = 50ms; level = 0.088 }
+process hall = fx.hall { level = 0.35 }
+
+"<Am9 Fmaj9 Dm9 E7>" |> voicing                                        -> pad
+1.5 - cos(6.2832 * phasor(1 / (bar * 2))) * 1.5                        -> pad.place
+"<Am9 Fmaj9 Dm9 E7>" |> n("[0 ~ ~ 0] ~ [~ 0 2 ~] [~ 0]") |> octave(-1) -> bass
+"[0 2 1 3] [0 1 2 2.5]"                                                -> bass.place
+"1 ~ [~ 1] ~"                                                          -> kick
+"[~ 1]*4"                                                              -> hat
+
+pad  -> out
+pad  -> hall
+bass -> out
+kick -> out
+hat  -> out
+hall -> out
